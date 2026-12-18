@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to Project Pulse will be documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-19
+
+### Added
+- Live Git status dashboard for Google Antigravity (side pane accordion and wide master-detail split view).
+- Grouping into Pinned, Active, and collapsible Clean repositories with a two-line row layout and hover pin control.
+- Header summary line and proportional 2.5px health bar across all discovered repositories.
+- Filters (`All`, `Active`, `Unpushed`, `Pinned`) and expandable quick search (`/` shortcut, `Esc` to close).
+- Collapsible file diffs grouped by Conflicts, Staged, Modified, and Untracked with `+`/`-` line stats.
+- Clickable recent commits showing message body, author, file stats, and `-U2` diffs.
+- Daily Git actions: per-file and group staging/unstaging, compact commit bar, branch switcher and branch creation, tracked-file discard (2-click confirmation), and stash push/pop/drop.
+- Safe sync: `git fetch --prune` (single repo or up to 4 concurrent), `git pull --ff-only`, and background async `git push` respecting `pre-push` hooks with live log output and one-click error handoff to chat.
+- Antigravity integration: open files in the side pane, attach repo status/diff as chat context, trigger review/commit prompts, and open remotes on GitHub.
+- Flicker-free 8-second auto-refresh with change highlighting, scroll preservation, and a persistent Live/Pause toggle.
+- Subtle heartbeat, live-change, health bar, push shimmer, and reveal animations honoring `prefers-reduced-motion`.
+- Multi-directory discovery (`PROJECT_PULSE_DIRS`, auto-detection, and configurable folders in Settings) with `~` expansion.
+- Localization in English, German, and Japanese (`Auto`, `EN`, `DE`, `JA`).
+- Pre-bundled zero-install distribution (`mcp/dist/app.html` and `mcp/dist/server.mjs`), `/pulse` slash skill, and opt-in cross-platform `SessionStart` hook (`"enabled": false` by default).
