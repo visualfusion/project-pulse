@@ -1,0 +1,1320 @@
+import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  CallToolRequestSchema,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+
+const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_URI = "ui://project-pulse/app.html";
+const MAX_LINES_PER_FILE = 80;
+const MAX_FILES_PER_COMMIT = 50;
+const MAX_PUSH_LOG_LINES = 120;
+const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
+const ANSI_REGEX = /[\u001b\u009b][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
+const CONFLICT_CODES = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
+const VALID_LOCALES = new Set(["auto", "en", "de", "ja"]);
+const DEFAULT_DIR_CANDIDATES = [
+  "Projects",
+  "Projekte",
+  "Developer",
+  "Code",
+  "code",
+  "dev",
+  "src",
+  "workspace",
+  "workspaces",
+  "repos",
+  "git",
+];
+
+function resolveHtmlPath() {
+  const beside = path.join(__dirname, "app.html");
+  if (fs.existsSync(beside)) return beside;
+  return path.join(__dirname, "..", "dist", "app.html");
+}
+
+function resolveDataDir() {
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith("--data-dir=")) {
+      const val = arg.slice("--data-dir=".length).trim();
+      if (val && val !== "${PLUGIN_DATA}") return val;
+    }
+  }
+  const envDir = process.env.PLUGIN_DATA?.trim();
+  if (envDir) return envDir;
+  return path.join(os.homedir(), ".gemini", "antigravity", "plugin_data", "project-pulse");
+}
+
+const DATA_DIR = resolveDataDir();
+const PREFS_PATH = path.join(DATA_DIR, "prefs.json");
+
+function expandHome(input) {
+  const trimmed = String(input || "").trim();
+  if (!trimmed) return "";
+  if (trimmed === "~") return os.homedir();
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return path.resolve(os.homedir(), trimmed.slice(2));
+  }
+  return path.resolve(trimmed);
+}
+
+function isExistingDir(dirPath) {
+  try {
+    return Boolean(dirPath) && fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function containsGitRepo(dirPath) {
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    return entries.some(
+      (d) =>
+        (d.isDirectory() || d.isSymbolicLink()) &&
+        fs.existsSync(path.join(dirPath, d.name, ".git"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeProjectDirs(rawDirs) {
+  if (!Array.isArray(rawDirs)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of rawDirs) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (!trimmed || trimmed.includes("\0")) continue;
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function readPrefs() {
+  try {
+    if (!fs.existsSync(PREFS_PATH)) {
+      return {
+        pinned: [],
+        cleanCollapsed: false,
+        autoRefresh: true,
+        locale: "auto",
+        projectDirs: [],
+      };
+    }
+    const raw = JSON.parse(fs.readFileSync(PREFS_PATH, "utf8"));
+    const pinned = Array.isArray(raw?.pinned)
+      ? [...new Set(raw.pinned.filter((n) => typeof n === "string" && n.length > 0))]
+      : [];
+    const cleanCollapsed = Boolean(raw?.cleanCollapsed);
+    const autoRefresh = typeof raw?.autoRefresh === "boolean" ? raw.autoRefresh : true;
+    const locale = VALID_LOCALES.has(raw?.locale) ? raw.locale : "auto";
+    const projectDirs = normalizeProjectDirs(raw?.projectDirs);
+    return { pinned, cleanCollapsed, autoRefresh, locale, projectDirs };
+  } catch {
+    return {
+      pinned: [],
+      cleanCollapsed: false,
+      autoRefresh: true,
+      locale: "auto",
+      projectDirs: [],
+    };
+  }
+}
+
+function writePrefs(prefs) {
+  const normalized = {
+    pinned: Array.isArray(prefs?.pinned)
+      ? [...new Set(prefs.pinned.filter((n) => typeof n === "string" && n.length > 0))]
+      : [],
+    cleanCollapsed: Boolean(prefs?.cleanCollapsed),
+    autoRefresh: typeof prefs?.autoRefresh === "boolean" ? prefs.autoRefresh : true,
+    locale: VALID_LOCALES.has(prefs?.locale) ? prefs.locale : "auto",
+    projectDirs: normalizeProjectDirs(prefs?.projectDirs),
+  };
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(PREFS_PATH, JSON.stringify(normalized, null, 2) + "\n", "utf8");
+  return normalized;
+}
+
+function resolveActiveDirs(prefs = readPrefs()) {
+  if (prefs.projectDirs.length > 0) {
+    const resolved = [...new Set(prefs.projectDirs.map(expandHome).filter(isExistingDir))];
+    return { activeDirs: resolved, usingAutoDirs: false };
+  }
+  const envRaw = process.env.PROJECT_PULSE_DIRS?.trim();
+  if (envRaw) {
+    const envDirs = envRaw
+      .split(path.delimiter)
+      .map(expandHome)
+      .filter(isExistingDir);
+    return { activeDirs: [...new Set(envDirs)], usingAutoDirs: false };
+  }
+  const home = os.homedir();
+  const autoDirs = [];
+  for (const name of DEFAULT_DIR_CANDIDATES) {
+    const candidate = path.join(home, name);
+    if (isExistingDir(candidate) && containsGitRepo(candidate)) {
+      autoDirs.push(candidate);
+    }
+  }
+  return { activeDirs: autoDirs, usingAutoDirs: true };
+}
+
+function discoverRepos(prefs = readPrefs()) {
+  const { activeDirs, usingAutoDirs } = resolveActiveDirs(prefs);
+  const rawRepos = [];
+  const nameCounts = new Map();
+  const seenPaths = new Set();
+
+  for (const rootDir of activeDirs) {
+    let entries;
+    try {
+      entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const d of entries) {
+      if (!d.isDirectory() && !d.isSymbolicLink()) continue;
+      const repoPath = path.join(rootDir, d.name);
+      if (!fs.existsSync(path.join(repoPath, ".git"))) continue;
+      let realPath = repoPath;
+      try {
+        realPath = fs.realpathSync(repoPath);
+      } catch {
+        // Keep repoPath
+      }
+      if (seenPaths.has(realPath)) continue;
+      seenPaths.add(realPath);
+      const base = d.name;
+      nameCounts.set(base, (nameCounts.get(base) || 0) + 1);
+      rawRepos.push({
+        baseName: base,
+        rootDir,
+        rootLabel: path.basename(rootDir),
+        repoPath,
+      });
+    }
+  }
+
+  const repos = rawRepos.map((item) => {
+    const hasCollision = (nameCounts.get(item.baseName) || 0) > 1;
+    const id = hasCollision ? `${item.rootLabel}/${item.baseName}` : item.baseName;
+    const name = hasCollision ? `${item.baseName} (${item.rootLabel})` : item.baseName;
+    return {
+      id,
+      name,
+      rootDir: item.rootDir,
+      rootLabel: item.rootLabel,
+      repoPath: item.repoPath,
+    };
+  });
+
+  repos.sort((a, b) => a.name.localeCompare(b.name));
+  return { repos, activeDirs, usingAutoDirs };
+}
+
+function resolveRepo(repoId, prefs = readPrefs()) {
+  if (typeof repoId !== "string" || !repoId || repoId.includes("\0")) return null;
+  const { repos } = discoverRepos(prefs);
+  return repos.find((r) => r.id === repoId) || null;
+}
+
+function isValidCommitHash(hash) {
+  return typeof hash === "string" && /^[0-9a-f]{4,40}$/i.test(hash.trim());
+}
+
+function buildGitEnv() {
+  if (process.platform === "win32") {
+    return { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  }
+  return {
+    ...process.env,
+    PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || "/usr/bin:/bin"}`,
+    GIT_TERMINAL_PROMPT: "0",
+  };
+}
+
+async function git(cwd, args, options = {}) {
+  const { stdout } = await execFileAsync(
+    "git",
+    ["-c", "core.quotepath=false", ...args],
+    {
+      cwd,
+      maxBuffer: 4 * 1024 * 1024,
+      timeout: options.timeout ?? 10000,
+      env: buildGitEnv(),
+    }
+  );
+  return stdout;
+}
+
+function resolveGitDir(cwd) {
+  const dotGit = path.join(cwd, ".git");
+  try {
+    const stat = fs.statSync(dotGit);
+    if (stat.isDirectory()) return dotGit;
+    if (stat.isFile()) {
+      const content = fs.readFileSync(dotGit, "utf8");
+      const match = content.match(/^gitdir:\s*(.+)$/m);
+      if (match) {
+        return path.resolve(cwd, match[1].trim());
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function detectGitState(cwd) {
+  const gitDir = resolveGitDir(cwd);
+  if (!gitDir) return null;
+  if (
+    fs.existsSync(path.join(gitDir, "rebase-merge")) ||
+    fs.existsSync(path.join(gitDir, "rebase-apply"))
+  ) {
+    return "rebase";
+  }
+  if (fs.existsSync(path.join(gitDir, "MERGE_HEAD"))) return "merge";
+  if (fs.existsSync(path.join(gitDir, "CHERRY_PICK_HEAD"))) return "cherry-pick";
+  if (fs.existsSync(path.join(gitDir, "REVERT_HEAD"))) return "revert";
+  return null;
+}
+
+async function detectPrePushHook(cwd) {
+  let hookPath = "";
+  const hooksPath = (await git(cwd, ["config", "--get", "core.hooksPath"]).catch(() => "")).trim();
+  if (hooksPath) {
+    hookPath = path.resolve(cwd, hooksPath, "pre-push");
+  } else {
+    const gitDir = resolveGitDir(cwd);
+    if (!gitDir) return false;
+    hookPath = path.join(gitDir, "hooks", "pre-push");
+  }
+  try {
+    if (!fs.existsSync(hookPath)) return false;
+    const stat = fs.statSync(hookPath);
+    if (!stat.isFile()) return false;
+    if (process.platform === "win32") return true;
+    return (stat.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+const pushJobs = new Map();
+const pushProcs = new Map();
+
+function serializePushJobs() {
+  const out = {};
+  for (const [repoId, job] of pushJobs.entries()) {
+    out[repoId] = { ...job, lines: [...job.lines] };
+  }
+  return out;
+}
+
+function appendPushOutput(job, chunk) {
+  const text = String(chunk).replace(ANSI_REGEX, "");
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) continue;
+    job.lines.push(line);
+    if (job.lines.length > MAX_PUSH_LOG_LINES) {
+      job.lines.splice(0, job.lines.length - MAX_PUSH_LOG_LINES);
+    }
+    job.lastLine = line.trim();
+  }
+}
+
+async function startPushJob(repoId) {
+  const prefs = readPrefs();
+  const repoEntry = resolveRepo(repoId, prefs);
+  if (!repoEntry) {
+    return { errorCode: "err_invalid_repo", error: `Invalid repository: ${repoId}` };
+  }
+  const existing = pushJobs.get(repoEntry.id);
+  if (existing?.status === "running") {
+    return { job: { ...existing, lines: [...existing.lines] } };
+  }
+
+  const cwd = repoEntry.repoPath;
+  const gitState = detectGitState(cwd);
+  if (gitState) {
+    return {
+      errorCode: "err_git_state",
+      error: `Cannot push while ${gitState} is in progress.`,
+    };
+  }
+
+  let ahead = 0;
+  let behind = 0;
+  try {
+    const ab = (await git(cwd, ["rev-list", "--left-right", "--count", "@{u}...HEAD"])).trim();
+    const parts = ab.split(/\s+/);
+    if (parts.length !== 2) {
+      return { errorCode: "err_no_upstream", error: "No upstream branch configured." };
+    }
+    behind = Number.parseInt(parts[0], 10) || 0;
+    ahead = Number.parseInt(parts[1], 10) || 0;
+  } catch {
+    return { errorCode: "err_no_upstream", error: "No upstream branch configured." };
+  }
+
+  if (behind > 0) {
+    return {
+      errorCode: "err_behind",
+      error: "Branch is behind remote — pull or rebase first.",
+    };
+  }
+  if (ahead === 0) {
+    return { errorCode: "err_nothing_to_push", error: "No local commits to push." };
+  }
+
+  const hasPushGate = await detectPrePushHook(cwd);
+  const job = {
+    repo: repoEntry.id,
+    repoName: repoEntry.name,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    exitCode: null,
+    lines: [],
+    lastLine: "",
+    hasPushGate,
+    errorCode: null,
+  };
+  pushJobs.set(repoEntry.id, job);
+
+  const proc = spawn("git", ["push"], {
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: buildGitEnv(),
+  });
+  pushProcs.set(repoEntry.id, proc);
+
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    job.errorCode = "err_push_timeout";
+    appendPushOutput(job, "Push timed out after 15 minutes.");
+    proc.kill("SIGTERM");
+  }, PUSH_TIMEOUT_MS);
+
+  proc.stdout.on("data", (chunk) => appendPushOutput(job, chunk));
+  proc.stderr.on("data", (chunk) => appendPushOutput(job, chunk));
+
+  proc.on("error", (err) => {
+    clearTimeout(timeout);
+    pushProcs.delete(repoEntry.id);
+    appendPushOutput(job, err?.message || "Failed to start git push.");
+    job.status = "failed";
+    job.exitCode = -1;
+    job.finishedAt = new Date().toISOString();
+  });
+
+  proc.on("close", (code) => {
+    clearTimeout(timeout);
+    pushProcs.delete(repoEntry.id);
+    job.exitCode = typeof code === "number" ? code : -1;
+    job.finishedAt = new Date().toISOString();
+    if (!timedOut && code === 0) {
+      job.status = "success";
+    } else {
+      job.status = "failed";
+    }
+  });
+
+  return { job: { ...job, lines: [...job.lines] } };
+}
+
+function parseRemoteUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return null;
+
+  let candidate = null;
+  const scpMatch = trimmed.match(/^(?:[^@\s]+@)?([A-Za-z0-9.-]+):(.+)$/);
+  if (scpMatch && !trimmed.includes("://")) {
+    candidate = `https://${scpMatch[1]}/${scpMatch[2]}`;
+  } else {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === "ssh:" || parsed.protocol === "git:") {
+        candidate = `https://${parsed.hostname}${parsed.pathname}`;
+      } else if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        parsed.username = "";
+        parsed.password = "";
+        parsed.search = "";
+        parsed.hash = "";
+        candidate = parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  if (!candidate) return null;
+  candidate = candidate.replace(/\.git\/?$/i, "").replace(/\/+$/, "");
+  try {
+    const finalUrl = new URL(candidate);
+    if (finalUrl.protocol !== "https:" && finalUrl.protocol !== "http:") return null;
+    finalUrl.username = "";
+    finalUrl.password = "";
+    return finalUrl.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function parseNumstatZ(raw) {
+  const map = new Map();
+  if (!raw) return map;
+  const tokens = raw.split("\0");
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) continue;
+    const firstTab = token.indexOf("\t");
+    if (firstTab === -1) continue;
+    const secondTab = token.indexOf("\t", firstTab + 1);
+    if (secondTab === -1) continue;
+
+    const addStr = token.slice(0, firstTab);
+    const delStr = token.slice(firstTab + 1, secondTab);
+    const rest = token.slice(secondTab + 1);
+
+    let filePath = rest;
+    if (rest === "") {
+      i++; // oldPath
+      filePath = tokens[++i] || "";
+    }
+    if (!filePath) continue;
+
+    const binary = addStr === "-" || delStr === "-";
+    map.set(filePath, {
+      additions: binary ? 0 : Number.parseInt(addStr, 10) || 0,
+      deletions: binary ? 0 : Number.parseInt(delStr, 10) || 0,
+      binary,
+    });
+  }
+  return map;
+}
+
+function parseDiffByFile(rawDiff) {
+  const map = new Map();
+  if (!rawDiff || !rawDiff.trim()) return map;
+
+  const chunks = rawDiff.split(/^diff --git /m).filter(Boolean);
+  for (const chunk of chunks) {
+    const lines = chunk.split("\n");
+    const header = lines[0] || "";
+    let filePath = "";
+    let deletedPath = "";
+    const diffLines = [];
+    let inHunk = false;
+
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+
+      if (line.startsWith("+++ ")) {
+        const target = line.slice(4).trim();
+        if (target !== "/dev/null") {
+          filePath = target.startsWith("b/") ? target.slice(2) : target;
+        }
+        continue;
+      }
+      if (line.startsWith("--- ")) {
+        const source = line.slice(4).trim();
+        if (source !== "/dev/null") {
+          deletedPath = source.startsWith("a/") ? source.slice(2) : source;
+        }
+        continue;
+      }
+      if (
+        line.startsWith("index ") ||
+        line.startsWith("old mode ") ||
+        line.startsWith("new mode ") ||
+        line.startsWith("new file mode ") ||
+        line.startsWith("deleted file mode ") ||
+        line.startsWith("similarity index ") ||
+        line.startsWith("dissimilarity index ") ||
+        line.startsWith("rename from ") ||
+        line.startsWith("rename to ") ||
+        line.startsWith("copy from ") ||
+        line.startsWith("copy to ") ||
+        line.startsWith("Binary files ") ||
+        line.startsWith("GIT binary patch")
+      ) {
+        continue;
+      }
+      if (line.startsWith("@@")) {
+        inHunk = true;
+        diffLines.push(line);
+        continue;
+      }
+      if (inHunk) {
+        if (
+          line.startsWith("+") ||
+          line.startsWith("-") ||
+          line.startsWith(" ") ||
+          line.startsWith("\\ No newline")
+        ) {
+          diffLines.push(line);
+        }
+      }
+    }
+
+    if (!filePath && deletedPath) {
+      filePath = deletedPath;
+    }
+    if (!filePath) {
+      const match = header.match(/^a\/.+?\s+b\/(.+)$/);
+      if (match) filePath = match[1].trim();
+    }
+
+    if (filePath && diffLines.length > 0) {
+      const prev = map.get(filePath) || [];
+      map.set(filePath, prev.concat(diffLines));
+    }
+  }
+  return map;
+}
+
+function parsePorcelainV1Z(raw) {
+  const entries = [];
+  if (!raw) return entries;
+  const tokens = raw.split("\0");
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token || token.length < 4) continue;
+    const x = token[0];
+    const y = token[1];
+    const filePath = token.slice(3);
+    let origPath = null;
+    if (x === "R" || x === "C" || y === "R" || y === "C") {
+      origPath = tokens[++i] || null;
+    }
+    entries.push({ x, y, path: filePath, origPath });
+  }
+  return entries;
+}
+
+async function collectRepoSummary(repoEntry, pinnedSet) {
+  const cwd = repoEntry.repoPath;
+  try {
+    const [statusRaw, logRaw, stashRaw] = await Promise.all([
+      git(cwd, ["status", "--porcelain=v2", "--branch"]),
+      git(cwd, ["log", "-1", "--format=%ct%x1f%s"]).catch(() => ""),
+      git(cwd, ["stash", "list", "--format=%gd"]).catch(() => ""),
+    ]);
+
+    let branch = "unknown";
+    let ahead = 0;
+    let behind = 0;
+    let dirtyCount = 0;
+    let stagedCount = 0;
+    let unstagedCount = 0;
+    let untrackedCount = 0;
+    let conflictCount = 0;
+
+    for (const line of statusRaw.split("\n")) {
+      if (!line) continue;
+      if (line.startsWith("# branch.head ")) {
+        branch = line.slice("# branch.head ".length).trim();
+      } else if (line.startsWith("# branch.ab ")) {
+        const match = line.match(/\+(\d+)\s+-(\d+)/);
+        if (match) {
+          ahead = Number.parseInt(match[1], 10) || 0;
+          behind = Number.parseInt(match[2], 10) || 0;
+        }
+      } else if (line.startsWith("1 ") || line.startsWith("2 ")) {
+        const xy = line.split(" ")[1] || "..";
+        dirtyCount++;
+        if (xy[0] && xy[0] !== ".") stagedCount++;
+        if (xy[1] && xy[1] !== ".") unstagedCount++;
+      } else if (line.startsWith("u ")) {
+        dirtyCount++;
+        conflictCount++;
+      } else if (line.startsWith("? ")) {
+        dirtyCount++;
+        untrackedCount++;
+      }
+    }
+
+    if (branch === "(detached)") {
+      const sha = (await git(cwd, ["rev-parse", "--short", "HEAD"]).catch(() => "")).trim();
+      branch = sha ? `detached@${sha}` : "detached";
+    }
+
+    let lastCommitTimestamp = null;
+    let lastCommitSubject = null;
+    const trimmedLog = logRaw.trim();
+    if (trimmedLog) {
+      const sepIdx = trimmedLog.indexOf("\x1f");
+      if (sepIdx !== -1) {
+        const ts = Number.parseInt(trimmedLog.slice(0, sepIdx), 10);
+        lastCommitTimestamp = Number.isFinite(ts) ? ts : null;
+        lastCommitSubject = trimmedLog.slice(sepIdx + 1).trim() || null;
+      }
+    }
+
+    const stashCount = stashRaw
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean).length;
+
+    return {
+      id: repoEntry.id,
+      name: repoEntry.name,
+      rootLabel: repoEntry.rootLabel,
+      branch,
+      dirtyCount,
+      stagedCount,
+      unstagedCount,
+      untrackedCount,
+      conflictCount,
+      ahead,
+      behind,
+      stashCount,
+      gitState: detectGitState(cwd),
+      lastCommitTimestamp,
+      lastCommitSubject,
+      pinned: pinnedSet.has(repoEntry.id),
+    };
+  } catch {
+    return {
+      id: repoEntry.id,
+      name: repoEntry.name,
+      rootLabel: repoEntry.rootLabel,
+      branch: "unknown",
+      dirtyCount: 0,
+      stagedCount: 0,
+      unstagedCount: 0,
+      untrackedCount: 0,
+      conflictCount: 0,
+      ahead: 0,
+      behind: 0,
+      stashCount: 0,
+      gitState: detectGitState(cwd),
+      lastCommitTimestamp: null,
+      lastCommitSubject: null,
+      pinned: pinnedSet.has(repoEntry.id),
+    };
+  }
+}
+
+async function collectReposSnapshot(prefs = readPrefs()) {
+  const { repos: discovered, activeDirs, usingAutoDirs } = discoverRepos(prefs);
+  const pinnedSet = new Set(prefs.pinned);
+  const repos = await Promise.all(
+    discovered.map((entry) => collectRepoSummary(entry, pinnedSet))
+  );
+  return { repos, activeDirs, usingAutoDirs };
+}
+
+function buildFileEntry({ cwd, group, code, filePath, origPath, diffMap, numstatMap }) {
+  const displayPath = origPath ? `${origPath} → ${filePath}` : filePath;
+  const isDirectory = filePath.endsWith("/");
+  const absPath = path.join(cwd, filePath);
+  const canOpenFile = !isDirectory && code !== "D" && fs.existsSync(absPath);
+  const fileUri = canOpenFile ? pathToFileURL(absPath).href : null;
+
+  const stats = numstatMap ? numstatMap.get(filePath) : undefined;
+  const rawLines = diffMap ? diffMap.get(filePath) || [] : [];
+  const diffTruncated = rawLines.length > MAX_LINES_PER_FILE;
+  const diffLines = diffTruncated ? rawLines.slice(0, MAX_LINES_PER_FILE) : rawLines;
+
+  return {
+    group,
+    code,
+    path: filePath,
+    displayPath,
+    isDirectory,
+    fileUri,
+    additions: stats ? stats.additions : 0,
+    deletions: stats ? stats.deletions : 0,
+    binary: stats ? stats.binary : false,
+    diff: diffLines.join("\n"),
+    diffTruncated,
+    totalDiffLines: rawLines.length,
+  };
+}
+
+async function collectRepoDetails(repoId) {
+  const repoEntry = resolveRepo(repoId);
+  if (!repoEntry) {
+    throw new Error(`Invalid repository: ${repoId}`);
+  }
+  const cwd = repoEntry.repoPath;
+
+  const [
+    branchRaw,
+    statusRaw,
+    unstagedDiffRaw,
+    stagedDiffRaw,
+    unstagedStatRaw,
+    stagedStatRaw,
+    logRaw,
+    abRaw,
+    describeRaw,
+    stashRaw,
+    remoteRaw,
+    hasPushGate,
+  ] = await Promise.all([
+    git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "unknown"),
+    git(cwd, ["status", "--porcelain=v1", "-z"]).catch(() => ""),
+    git(cwd, ["diff", "--no-color", "-U2"]).catch(() => ""),
+    git(cwd, ["diff", "--cached", "--no-color", "-U2"]).catch(() => ""),
+    git(cwd, ["diff", "--numstat", "-z"]).catch(() => ""),
+    git(cwd, ["diff", "--cached", "--numstat", "-z"]).catch(() => ""),
+    git(cwd, ["log", "-n", "6", "--pretty=format:%h%x1f%s%x1f%ct%x1f%an"]).catch(() => ""),
+    git(cwd, ["rev-list", "--left-right", "--count", "@{u}...HEAD"]).catch(() => ""),
+    git(cwd, ["describe", "--tags", "--long", "--abbrev=7"]).catch(() => ""),
+    git(cwd, ["stash", "list", "--pretty=format:%gd%x1f%gs%x1f%ct"]).catch(() => ""),
+    git(cwd, ["remote", "get-url", "origin"]).catch(() => ""),
+    detectPrePushHook(cwd),
+  ]);
+
+  let branch = branchRaw.trim() || "unknown";
+  if (branch === "HEAD") {
+    const sha = (await git(cwd, ["rev-parse", "--short", "HEAD"]).catch(() => "")).trim();
+    branch = sha ? `detached@${sha}` : "detached";
+  }
+
+  let ahead = 0;
+  let behind = 0;
+  const abParts = abRaw.trim().split(/\s+/);
+  if (abParts.length === 2) {
+    behind = Number.parseInt(abParts[0], 10) || 0;
+    ahead = Number.parseInt(abParts[1], 10) || 0;
+  }
+
+  const stagedDiffMap = parseDiffByFile(stagedDiffRaw);
+  const unstagedDiffMap = parseDiffByFile(unstagedDiffRaw);
+  const stagedNumstatMap = parseNumstatZ(stagedStatRaw);
+  const unstagedNumstatMap = parseNumstatZ(unstagedStatRaw);
+
+  const files = [];
+  for (const entry of parsePorcelainV1Z(statusRaw)) {
+    const xy = `${entry.x}${entry.y}`;
+    if (CONFLICT_CODES.has(xy)) {
+      files.push(
+        buildFileEntry({
+          cwd,
+          group: "conflict",
+          code: xy,
+          filePath: entry.path,
+          origPath: entry.origPath,
+          diffMap: unstagedDiffMap,
+          numstatMap: unstagedNumstatMap,
+        })
+      );
+      continue;
+    }
+    if (entry.x === "?" && entry.y === "?") {
+      files.push(
+        buildFileEntry({
+          cwd,
+          group: "untracked",
+          code: "??",
+          filePath: entry.path,
+          origPath: null,
+          diffMap: null,
+          numstatMap: null,
+        })
+      );
+      continue;
+    }
+    if (entry.x !== " ") {
+      files.push(
+        buildFileEntry({
+          cwd,
+          group: "staged",
+          code: entry.x,
+          filePath: entry.path,
+          origPath: entry.origPath,
+          diffMap: stagedDiffMap,
+          numstatMap: stagedNumstatMap,
+        })
+      );
+    }
+    if (entry.y !== " ") {
+      files.push(
+        buildFileEntry({
+          cwd,
+          group: "unstaged",
+          code: entry.y,
+          filePath: entry.path,
+          origPath: null,
+          diffMap: unstagedDiffMap,
+          numstatMap: unstagedNumstatMap,
+        })
+      );
+    }
+  }
+
+  const commits = logRaw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [hash = "", subject = "", tsStr = "", author = ""] = line.split("\x1f");
+      const ts = Number.parseInt(tsStr, 10);
+      return {
+        hash,
+        subject,
+        timestamp: Number.isFinite(ts) ? ts : null,
+        author,
+      };
+    });
+
+  let lastTag = null;
+  const tagMatch = describeRaw.trim().match(/^(.+)-(\d+)-g([0-9a-f]+)$/);
+  if (tagMatch) {
+    lastTag = {
+      name: tagMatch[1],
+      commitsSince: Number.parseInt(tagMatch[2], 10) || 0,
+    };
+  }
+
+  const stashes = stashRaw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [ref = "", message = "", tsStr = ""] = line.split("\x1f");
+      const ts = Number.parseInt(tsStr, 10);
+      return {
+        ref,
+        message,
+        timestamp: Number.isFinite(ts) ? ts : null,
+      };
+    });
+
+  return {
+    id: repoEntry.id,
+    name: repoEntry.name,
+    repoPath: cwd,
+    branch,
+    ahead,
+    behind,
+    gitState: detectGitState(cwd),
+    lastTag,
+    stashes,
+    remoteUrl: parseRemoteUrl(remoteRaw),
+    hasPushGate,
+    files,
+    commits,
+  };
+}
+
+async function collectCommitDiff(repoId, rawHash) {
+  const repoEntry = resolveRepo(repoId);
+  if (!repoEntry) {
+    throw new Error(`Invalid repository: ${repoId}`);
+  }
+  if (!isValidCommitHash(rawHash)) {
+    throw new Error(`Invalid commit hash: ${rawHash}`);
+  }
+  const hash = rawHash.trim();
+  const cwd = repoEntry.repoPath;
+
+  const [metaRaw, diffRaw, statRaw] = await Promise.all([
+    git(cwd, ["show", "--no-color", "-s", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ct%x1f%b", hash]),
+    git(cwd, ["show", "--no-color", "--format=", "-U2", "--first-parent", hash]).catch(() => ""),
+    git(cwd, ["show", "--no-color", "--format=", "--numstat", "-z", "--first-parent", hash]).catch(() => ""),
+  ]);
+
+  const parts = metaRaw.split("\x1f");
+  const fullHash = (parts[0] || hash).trim();
+  const shortHash = (parts[1] || hash.slice(0, 7)).trim();
+  const subject = (parts[2] || "").trim();
+  const author = (parts[3] || "").trim();
+  const ts = Number.parseInt((parts[4] || "").trim(), 10);
+  const timestamp = Number.isFinite(ts) ? ts : null;
+  const body = (parts.slice(5).join("\x1f") || "").trim();
+
+  const diffMap = parseDiffByFile(diffRaw);
+  const numstatMap = parseNumstatZ(statRaw);
+
+  const allPathSet = new Set();
+  for (const p of numstatMap.keys()) allPathSet.add(p);
+  for (const p of diffMap.keys()) allPathSet.add(p);
+  const allPaths = [...allPathSet];
+
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+  for (const stat of numstatMap.values()) {
+    if (!stat.binary) {
+      totalAdditions += stat.additions;
+      totalDeletions += stat.deletions;
+    }
+  }
+
+  const totalFiles = allPaths.length;
+  const filesTruncated = totalFiles > MAX_FILES_PER_COMMIT;
+  const files = allPaths.slice(0, MAX_FILES_PER_COMMIT).map((filePath) => {
+    const stat = numstatMap.get(filePath);
+    const rawLines = diffMap.get(filePath) || [];
+    const diffTruncated = rawLines.length > MAX_LINES_PER_FILE;
+    const diffLines = diffTruncated ? rawLines.slice(0, MAX_LINES_PER_FILE) : rawLines;
+    return {
+      path: filePath,
+      additions: stat ? stat.additions : 0,
+      deletions: stat ? stat.deletions : 0,
+      binary: stat ? stat.binary : false,
+      diff: diffLines.join("\n"),
+      diffTruncated,
+      totalDiffLines: rawLines.length,
+    };
+  });
+
+  return {
+    repo: repoEntry.id,
+    hash: fullHash,
+    shortHash,
+    subject,
+    body,
+    author,
+    timestamp,
+    totalAdditions,
+    totalDeletions,
+    totalFiles,
+    filesTruncated,
+    files,
+  };
+}
+
+const server = new Server(
+  { name: "project-pulse", version: "1.0.0" },
+  { capabilities: { tools: {}, resources: {} } }
+);
+
+server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+  resources: [
+    {
+      uri: APP_URI,
+      name: "Project Pulse UI",
+      description: "Live Git status dashboard for your local repositories",
+      mimeType: "text/html;profile=mcp-app",
+      _meta: { ui: { prefersBorder: false } },
+    },
+  ],
+}));
+
+server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  if (request.params.uri !== APP_URI) {
+    throw new Error(`Unknown resource: ${request.params.uri}`);
+  }
+  const html = fs.readFileSync(resolveHtmlPath(), "utf8");
+  return {
+    contents: [
+      {
+        uri: APP_URI,
+        mimeType: "text/html;profile=mcp-app",
+        text: html,
+      },
+    ],
+  };
+});
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: [
+    {
+      name: "open_project_pulse",
+      title: "Project Pulse",
+      description: "Opens the live Git status dashboard for your local repositories.",
+      inputSchema: { type: "object", properties: {} },
+      _meta: {
+        ui: { resourceUri: APP_URI },
+        "com.google.antigravity/ui": {
+          entrypoints: [
+            { type: "aux_pane", title: "Project Pulse" },
+            { type: "global", title: "Project Pulse" },
+          ],
+        },
+      },
+    },
+    {
+      name: "refresh_repos",
+      title: "Refresh repositories",
+      description: "Re-reads the Git status across configured project folders.",
+      inputSchema: { type: "object", properties: {} },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "repo_details",
+      title: "Repository details",
+      description: "Returns changed files, commits, tags, stashes, and diffs for a repository.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "toggle_pin",
+      title: "Toggle pin",
+      description: "Pins or unpins a repository at the top of Project Pulse.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "set_prefs",
+      title: "Save preferences",
+      description: "Saves UI preferences, language, and project folders for Project Pulse.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          cleanCollapsed: { type: "boolean" },
+          autoRefresh: { type: "boolean" },
+          locale: { type: "string", enum: ["auto", "en", "de", "ja"] },
+          projectDirs: { type: "array", items: { type: "string" } },
+        },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "fetch_repo",
+      title: "Fetch remote",
+      description: "Runs git fetch --prune for a repository and refreshes its status.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "commit_diff",
+      title: "Commit diff",
+      description: "Returns metadata, file stats, and diff for a single commit.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          hash: { type: "string" },
+        },
+        required: ["repo", "hash"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "push_repo",
+      title: "Push repository",
+      description: "Starts an asynchronous git push (respecting pre-push hooks) in the background.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "push_status",
+      title: "Push status",
+      description: "Returns running and finished background push jobs with log tails.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "dismiss_push_job",
+      title: "Dismiss push job",
+      description: "Removes a finished push job banner from Project Pulse.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+  ],
+}));
+
+server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const { name, arguments: args } = request.params;
+
+  if (name === "repo_details") {
+    const details = await collectRepoDetails(args?.repo);
+    return {
+      content: [
+        { type: "text", text: `${details.name}: ${details.files.length} changed files.` },
+      ],
+      structuredContent: { details },
+    };
+  }
+
+  if (name === "commit_diff") {
+    const commitDiff = await collectCommitDiff(args?.repo, args?.hash);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `${commitDiff.repo}@${commitDiff.shortHash}: ${commitDiff.totalFiles} files.`,
+        },
+      ],
+      structuredContent: { commitDiff },
+    };
+  }
+
+  if (name === "toggle_pin") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) {
+      throw new Error(`Invalid repository: ${args?.repo}`);
+    }
+    const set = new Set(prefs.pinned);
+    if (set.has(repoEntry.id)) set.delete(repoEntry.id);
+    else set.add(repoEntry.id);
+    const nextPrefs = writePrefs({ ...prefs, pinned: [...set] });
+    return {
+      content: [
+        {
+          type: "text",
+          text: set.has(repoEntry.id)
+            ? `Pinned ${repoEntry.name}.`
+            : `Unpinned ${repoEntry.name}.`,
+        },
+      ],
+      structuredContent: { prefs: nextPrefs },
+    };
+  }
+
+  if (name === "set_prefs") {
+    const current = readPrefs();
+    let invalidDirs = [];
+    const patch = {};
+    if (typeof args?.cleanCollapsed === "boolean") patch.cleanCollapsed = args.cleanCollapsed;
+    if (typeof args?.autoRefresh === "boolean") patch.autoRefresh = args.autoRefresh;
+    if (typeof args?.locale === "string" && VALID_LOCALES.has(args.locale)) {
+      patch.locale = args.locale;
+    }
+    if (Array.isArray(args?.projectDirs)) {
+      const normalized = normalizeProjectDirs(args.projectDirs);
+      invalidDirs = normalized.filter((d) => !isExistingDir(expandHome(d)));
+      patch.projectDirs = normalized;
+    }
+    const prefs = writePrefs({ ...current, ...patch });
+    const { activeDirs, usingAutoDirs } = resolveActiveDirs(prefs);
+    return {
+      content: [{ type: "text", text: "Preferences saved." }],
+      structuredContent: { prefs, activeDirs, usingAutoDirs, invalidDirs },
+    };
+  }
+
+  if (name === "fetch_repo") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) {
+      throw new Error(`Invalid repository: ${args?.repo}`);
+    }
+    try {
+      await git(repoEntry.repoPath, ["fetch", "--prune"], { timeout: 15000 });
+    } catch (err) {
+      const msg = err?.stderr?.trim() || err?.message || "Fetch failed";
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg }],
+        structuredContent: { error: msg },
+      };
+    }
+    const [summary, details] = await Promise.all([
+      collectRepoSummary(repoEntry, new Set(prefs.pinned)),
+      collectRepoDetails(repoEntry.id),
+    ]);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: remote updated.` }],
+      structuredContent: {
+        repo: summary,
+        details,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  if (name === "push_repo") {
+    const result = await startPushJob(args?.repo);
+    if (result.error) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: result.error }],
+        structuredContent: {
+          error: result.error,
+          errorCode: result.errorCode || null,
+          pushJobs: serializePushJobs(),
+        },
+      };
+    }
+    return {
+      content: [{ type: "text", text: `${args?.repo}: push started.` }],
+      structuredContent: { pushJob: result.job, pushJobs: serializePushJobs() },
+    };
+  }
+
+  if (name === "push_status") {
+    return {
+      content: [{ type: "text", text: "Push status retrieved." }],
+      structuredContent: { pushJobs: serializePushJobs() },
+    };
+  }
+
+  if (name === "dismiss_push_job") {
+    const repoId = args?.repo;
+    if (typeof repoId === "string" && pushJobs.has(repoId)) {
+      if (pushJobs.get(repoId)?.status !== "running") {
+        pushJobs.delete(repoId);
+      }
+    }
+    return {
+      content: [{ type: "text", text: "Push banner dismissed." }],
+      structuredContent: { pushJobs: serializePushJobs() },
+    };
+  }
+
+  if (name !== "open_project_pulse" && name !== "refresh_repos") {
+    throw new Error(`Unknown tool: ${name}`);
+  }
+
+  const prefs = readPrefs();
+  const { repos, activeDirs, usingAutoDirs } = await collectReposSnapshot(prefs);
+  return {
+    content: [
+      {
+        type: "text",
+        text: `${repos.length} Git repositories checked.`,
+      },
+    ],
+    structuredContent: {
+      repos,
+      prefs,
+      activeDirs,
+      usingAutoDirs,
+      pushJobs: serializePushJobs(),
+      updatedAt: new Date().toISOString(),
+    },
+  };
+});
+
+const transport = new StdioServerTransport();
+await server.connect(transport);

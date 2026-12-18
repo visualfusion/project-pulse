@@ -1,0 +1,699 @@
+export type Lang = "en" | "de" | "ja";
+export type LocaleSetting = "auto" | Lang;
+
+export function resolveLang(setting: LocaleSetting, hostLocale?: string): Lang {
+  if (setting === "en" || setting === "de" || setting === "ja") return setting;
+  const raw = (hostLocale || navigator.language || "en").toLowerCase();
+  if (raw.startsWith("de")) return "de";
+  if (raw.startsWith("ja")) return "ja";
+  return "en";
+}
+
+export interface Strings {
+  loading: string;
+  noDetails: string;
+  loadingDetails: string;
+  loadingCommitDiff: string;
+  commitDiffFailed: string;
+  commitNoChanges: string;
+  allCleanSynced: string;
+  cleanShort: string;
+  live: string;
+  pause: string;
+  refreshAria: string;
+  liveTipOn: (updated: string) => string;
+  liveTipOff: (updated: string) => string;
+  refreshTip: (updated: string) => string;
+  liveAriaPause: string;
+  liveAriaEnable: string;
+  settingsAria: string;
+  settingsTip: string;
+  settingsTitle: string;
+  languageLabel: string;
+  langAuto: string;
+  foldersLabel: string;
+  foldersHintAuto: string;
+  foldersHintCustom: string;
+  foldersPlaceholder: string;
+  saveBtn: string;
+  autoBtn: string;
+  settingsSaved: string;
+  invalidDirsWarn: (dirs: string[]) => string;
+  filterAll: string;
+  filterActive: string;
+  filterUnpushed: string;
+  filterPinned: string;
+  filterAllTip: string;
+  filterActiveTip: string;
+  filterUnpushedTip: string;
+  filterPinnedTip: string;
+  emptyNoRepos: string;
+  emptyNoReposAction: string;
+  emptyAllClean: string;
+  emptyNoPinned: string;
+  emptyNoUnpushed: string;
+  groupPinned: string;
+  groupActive: string;
+  groupClean: string;
+  cleanHideTip: string;
+  cleanShowTip: string;
+  conflictsGroup: string;
+  stagedGroup: string;
+  modifiedGroup: string;
+  untrackedGroup: string;
+  stashesGroup: string;
+  recentCommits: string;
+  noUncommitted: string;
+  selectRepoPrompt: string;
+  openFileTip: string;
+  pinTip: string;
+  unpinTip: string;
+  conflictShort: string;
+  newShort: string;
+  binaryShort: string;
+  aheadChip: (n: number) => string;
+  behindChip: (n: number) => string;
+  stashCount: (n: number) => string;
+  fileCount: (n: number) => string;
+  conflictCount: (n: number) => string;
+  branchCount: (n: number) => string;
+  stateCount: (n: number) => string;
+  stateTip: (items: string) => string;
+  featureBranchesTip: (items: string) => string;
+  hiddenLines: (n: number) => string;
+  hiddenFiles: (n: number) => string;
+  healthDanger: (n: number) => string;
+  healthDirty: (n: number) => string;
+  healthSync: (n: number) => string;
+  healthClean: (n: number) => string;
+  pushBtn: (ahead: number) => string;
+  pushConfirmBtn: (ahead: number) => string;
+  pushRunningBtn: string;
+  pushTip: string;
+  pushGateTip: string;
+  pushConfirmTip: string;
+  pushRunningTip: (gate: boolean) => string;
+  pushTitleRunning: (gate: boolean) => string;
+  pushTitleSuccess: string;
+  pushTitleFailed: (code: number | null) => string;
+  pushBadgeRunning: string;
+  pushBadgeFailed: string;
+  pushStarting: (gate: boolean) => string;
+  logShow: string;
+  logHide: string;
+  logShowTip: string;
+  logHideTip: string;
+  sendErrorToChat: string;
+  sendErrorToChatTip: string;
+  dismissTip: string;
+  fetchBtn: string;
+  fetchBusy: string;
+  fetchTip: string;
+  githubBtn: string;
+  githubTip: string;
+  contextBtn: string;
+  contextTip: string;
+  reviewBtn: string;
+  reviewTip: string;
+  commitBtn: string;
+  commitTip: string;
+  commitShowTip: string;
+  commitHideTip: string;
+  unknownAuthor: string;
+  flashDetailsErr: string;
+  flashPinErr: string;
+  flashRemoteOk: string;
+  flashFetchErr: string;
+  flashGlobalUnavailable: string;
+  flashContextOk: string;
+  flashContextErr: string;
+  flashReviewSent: string;
+  flashCommitSent: string;
+  flashChatErr: string;
+  flashPushErr: string;
+  flashPushSent: string;
+  contextLabel: (name: string) => string;
+  contextHeader: (name: string) => string;
+  contextPath: string;
+  contextBranch: string;
+  contextSync: string;
+  contextLastTag: string;
+  contextState: string;
+  contextChangedFiles: (n: number) => string;
+  contextDiffExcerpt: string;
+  contextTruncated: string;
+  promptReview: (name: string, repoPath: string, branch: string) => string;
+  promptCommit: (name: string, repoPath: string, branch: string) => string;
+  promptPushError: (name: string, branch: string | undefined, code: number | null, logTail: string) => string;
+  gitStateLabel: (state: "rebase" | "merge" | "cherry-pick" | "revert" | null) => string;
+  errorByCode: (code: string | null | undefined, fallback: string) => string;
+  pulsePushRunning: (gate: boolean, names: string) => string;
+}
+
+const en: Strings = {
+  loading: "Loading…",
+  noDetails: "No details loaded.",
+  loadingDetails: "Loading Git details…",
+  loadingCommitDiff: "Loading commit diff…",
+  commitDiffFailed: "Could not load commit diff.",
+  commitNoChanges: "No file changes in this commit.",
+  allCleanSynced: "✓ All clean & synced",
+  cleanShort: "✓ Clean",
+  live: "Live",
+  pause: "Pause",
+  refreshAria: "Refresh",
+  liveTipOn: (u) => `Auto-refresh on (every 8s) — click to pause · ${u}`,
+  liveTipOff: (u) => `Auto-refresh paused — click to enable · ${u}`,
+  refreshTip: (u) => `Reload Git status for all repositories · ${u}`,
+  liveAriaPause: "Pause auto-refresh",
+  liveAriaEnable: "Enable auto-refresh",
+  settingsAria: "Settings",
+  settingsTip: "Language and project folders",
+  settingsTitle: "Settings",
+  languageLabel: "Language",
+  langAuto: "Auto",
+  foldersLabel: "Project folders",
+  foldersHintAuto: "Auto-detected from home directory. Add one path per line to override.",
+  foldersHintCustom: "One folder path per line (~ is expanded).",
+  foldersPlaceholder: "~/Projects\n~/Code",
+  saveBtn: "Save",
+  autoBtn: "Auto",
+  settingsSaved: "Saved",
+  invalidDirsWarn: (dirs) => `Not found: ${dirs.join(", ")}`,
+  filterAll: "All",
+  filterActive: "Active",
+  filterUnpushed: "Unpushed",
+  filterPinned: "Pinned",
+  filterAllTip: "Show all local Git repositories",
+  filterActiveTip: "Only repos with changes, conflicts, or unsynced commits",
+  filterUnpushedTip: "Only repos ahead or behind remote (↑ / ↓)",
+  filterPinnedTip: "Only pinned repositories",
+  emptyNoRepos: "No Git repositories found.",
+  emptyNoReposAction: "Configure folders",
+  emptyAllClean: "All repositories are clean.",
+  emptyNoPinned: "No repositories pinned yet.",
+  emptyNoUnpushed: "No unpushed or behind branches.",
+  groupPinned: "Pinned",
+  groupActive: "Active",
+  groupClean: "Clean",
+  cleanHideTip: "Collapse clean repositories",
+  cleanShowTip: "Show clean repositories",
+  conflictsGroup: "Conflicts",
+  stagedGroup: "Staged",
+  modifiedGroup: "Modified",
+  untrackedGroup: "Untracked",
+  stashesGroup: "Stashes",
+  recentCommits: "Recent Commits",
+  noUncommitted: "No uncommitted changes.",
+  selectRepoPrompt: "Select a repository on the left.",
+  openFileTip: "Open file in side pane",
+  pinTip: "Pin repository to top",
+  unpinTip: "Unpin repository",
+  conflictShort: "confl.",
+  newShort: "new",
+  binaryShort: "bin",
+  aheadChip: (n) => `↑${n} ahead`,
+  behindChip: (n) => `↓${n} behind`,
+  stashCount: (n) => `${n} ${n === 1 ? "stash" : "stashes"}`,
+  fileCount: (n) => `${n} ${n === 1 ? "file" : "files"}`,
+  conflictCount: (n) => `${n} ${n === 1 ? "conflict" : "conflicts"}`,
+  branchCount: (n) => `${n} ${n === 1 ? "branch" : "branches"}`,
+  stateCount: (n) => `${n}× state`,
+  stateTip: (items) => `Active Git states: ${items}`,
+  featureBranchesTip: (items) => `Feature branches: ${items}`,
+  hiddenLines: (n) => `… ${n} more lines hidden`,
+  hiddenFiles: (n) => `… ${n} more files hidden`,
+  healthDanger: (n) => `${n} conflict/state`,
+  healthDirty: (n) => `${n} modified`,
+  healthSync: (n) => `${n} ahead/behind`,
+  healthClean: (n) => `${n} clean`,
+  pushBtn: (a) => `Push ↑${a}`,
+  pushConfirmBtn: (a) => `Confirm push? (↑${a})`,
+  pushRunningBtn: "Pushing…",
+  pushTip: "Publish local commits with git push (no --force or --tags)",
+  pushGateTip: "Push local commits (pre-push hook detected — runs in background)",
+  pushConfirmTip: "Click again to run git push",
+  pushRunningTip: (g) => (g ? "Pre-push hook running in background…" : "Push running in background…"),
+  pushTitleRunning: (g) => (g ? "Push gate running…" : "Pushing…"),
+  pushTitleSuccess: "Pushed successfully",
+  pushTitleFailed: (c) => `Push failed${c !== null ? ` (exit ${c})` : ""}`,
+  pushBadgeRunning: "Push…",
+  pushBadgeFailed: "Push ✗",
+  pushStarting: (g) => (g ? "Starting pre-push hook…" : "Running git push…"),
+  logShow: "Log ▾",
+  logHide: "Log ▴",
+  logShowTip: "Show push log",
+  logHideTip: "Hide push log",
+  sendErrorToChat: "Send to chat",
+  sendErrorToChatTip: "Send error log to chat for analysis",
+  dismissTip: "Dismiss push banner",
+  fetchBtn: "Fetch",
+  fetchBusy: "Fetch…",
+  fetchTip: "Check remote status (git fetch --prune, does not modify files)",
+  githubBtn: "GitHub",
+  githubTip: "Open repository on GitHub in browser",
+  contextBtn: "Context",
+  contextTip: "Attach status & diff to next chat message",
+  reviewBtn: "Review",
+  reviewTip: "Ask the agent to review uncommitted changes in chat",
+  commitBtn: "Commit",
+  commitTip: "Draft a Conventional Commit message in chat (no commit)",
+  commitShowTip: "Show commit diff",
+  commitHideTip: "Hide commit diff",
+  unknownAuthor: "Unknown",
+  flashDetailsErr: "Could not load details",
+  flashPinErr: "Could not save pin",
+  flashRemoteOk: "Remote checked",
+  flashFetchErr: "Fetch failed",
+  flashGlobalUnavailable: "Not available in global view",
+  flashContextOk: "Context attached",
+  flashContextErr: "Context unavailable",
+  flashReviewSent: "Review started",
+  flashCommitSent: "Request sent",
+  flashChatErr: "Could not send message",
+  flashPushErr: "Push failed",
+  flashPushSent: "Error sent to chat",
+  contextLabel: (n) => `Git: ${n}`,
+  contextHeader: (n) => `# Git Status: ${n}`,
+  contextPath: "Path",
+  contextBranch: "Branch",
+  contextSync: "Sync",
+  contextLastTag: "Last tag",
+  contextState: "State",
+  contextChangedFiles: (n) => `## Changed files (${n})`,
+  contextDiffExcerpt: "## Diff excerpt",
+  contextTruncated: "… (truncated)",
+  promptReview: (name, p, b) =>
+    `Please review the current uncommitted changes in repository "${name}" (${p}, branch ${b}) for bugs, edge cases, and cleanliness.`,
+  promptCommit: (name, p, b) =>
+    `Please suggest a concise English Conventional Commit message for the current changes in repository "${name}" (${p}, branch ${b}), without committing.`,
+  promptPushError: (name, branch, code, tail) =>
+    `A \`git push\` failed in repository "${name}"${branch ? ` (branch \`${branch}\`)` : ""} with exit code ${code ?? "?"}. Please analyze the output and help fix it:\n\n\`\`\`text\n${tail}\n\`\`\``,
+  gitStateLabel: (s) => {
+    switch (s) {
+      case "rebase": return "Rebase";
+      case "merge": return "Merge";
+      case "cherry-pick": return "Cherry-Pick";
+      case "revert": return "Revert";
+      default: return "";
+    }
+  },
+  errorByCode: (code, fallback) => {
+    switch (code) {
+      case "err_git_state": return "Cannot push during an active merge/rebase.";
+      case "err_no_upstream": return "No upstream branch configured.";
+      case "err_behind": return "Branch is behind remote — pull or rebase first.";
+      case "err_nothing_to_push": return "No local commits to push.";
+      case "err_push_timeout": return "Push timed out after 15 minutes.";
+      default: return fallback;
+    }
+  },
+  pulsePushRunning: (gate, names) => `${gate ? "Push gate running" : "Pushing"}: ${names}…`,
+};
+
+const de: Strings = {
+  loading: "Wird geladen…",
+  noDetails: "Keine Details geladen.",
+  loadingDetails: "Lade Git-Details…",
+  loadingCommitDiff: "Lade Commit-Diff…",
+  commitDiffFailed: "Commit-Diff konnte nicht geladen werden.",
+  commitNoChanges: "Keine Dateiänderungen in diesem Commit.",
+  allCleanSynced: "✓ Alles sauber & synchron",
+  cleanShort: "✓ Sauber",
+  live: "Live",
+  pause: "Pause",
+  refreshAria: "Aktualisieren",
+  liveTipOn: (u) => `Auto-Refresh aktiv (alle 8 Sek.) – klicken zum Pausieren · ${u}`,
+  liveTipOff: (u) => `Auto-Refresh pausiert – klicken zum Aktivieren · ${u}`,
+  refreshTip: (u) => `Git-Status aller Repositories neu laden · ${u}`,
+  liveAriaPause: "Auto-Refresh pausieren",
+  liveAriaEnable: "Auto-Refresh aktivieren",
+  settingsAria: "Einstellungen",
+  settingsTip: "Sprache und Projektordner",
+  settingsTitle: "Einstellungen",
+  languageLabel: "Sprache",
+  langAuto: "Auto",
+  foldersLabel: "Projektordner",
+  foldersHintAuto: "Automatisch erkannt. Ein Pfad pro Zeile überschreibt die Auswahl.",
+  foldersHintCustom: "Ein Ordnerpfad pro Zeile (~ wird aufgelöst).",
+  foldersPlaceholder: "~/Projekte\n~/Code",
+  saveBtn: "Speichern",
+  autoBtn: "Auto",
+  settingsSaved: "Gespeichert",
+  invalidDirsWarn: (dirs) => `Nicht gefunden: ${dirs.join(", ")}`,
+  filterAll: "Alle",
+  filterActive: "Aktiv",
+  filterUnpushed: "Ungepusht",
+  filterPinned: "Gepinnt",
+  filterAllTip: "Alle lokalen Git-Repositories anzeigen",
+  filterActiveTip: "Nur Repos mit Änderungen, Konflikten oder ungesyncten Commits",
+  filterUnpushedTip: "Nur Repos mit lokalen oder fehlenden Remote-Commits (↑ / ↓)",
+  filterPinnedTip: "Nur angepinnte Repositories anzeigen",
+  emptyNoRepos: "Keine Git-Repositories gefunden.",
+  emptyNoReposAction: "Ordner konfigurieren",
+  emptyAllClean: "Alle Repositories sind sauber.",
+  emptyNoPinned: "Noch keine Repositories angepinnt.",
+  emptyNoUnpushed: "Keine ungepushten oder veralteten Branches.",
+  groupPinned: "Gepinnt",
+  groupActive: "Aktiv",
+  groupClean: "Sauber",
+  cleanHideTip: "Saubere Repositories ausblenden",
+  cleanShowTip: "Saubere Repositories anzeigen",
+  conflictsGroup: "Konflikte",
+  stagedGroup: "Staged",
+  modifiedGroup: "Geändert",
+  untrackedGroup: "Untracked",
+  stashesGroup: "Stashes",
+  recentCommits: "Letzte Commits",
+  noUncommitted: "Keine uncommitteten Änderungen.",
+  selectRepoPrompt: "Wähle links ein Repository aus.",
+  openFileTip: "Datei direkt im Seitenfenster öffnen",
+  pinTip: "Repository oben anpinnen",
+  unpinTip: "Pin lösen",
+  conflictShort: "Konfl.",
+  newShort: "neu",
+  binaryShort: "bin",
+  aheadChip: (n) => `↑${n} voraus`,
+  behindChip: (n) => `↓${n} zurück`,
+  stashCount: (n) => `${n} ${n === 1 ? "Stash" : "Stashes"}`,
+  fileCount: (n) => `${n} ${n === 1 ? "Datei" : "Dateien"}`,
+  conflictCount: (n) => `${n} ${n === 1 ? "Konflikt" : "Konflikte"}`,
+  branchCount: (n) => `${n} ${n === 1 ? "Branch" : "Branches"}`,
+  stateCount: (n) => `${n}× Git-Status`,
+  stateTip: (items) => `Aktive Zustände: ${items}`,
+  featureBranchesTip: (items) => `Feature-Branches: ${items}`,
+  hiddenLines: (n) => `… weitere ${n} Zeilen ausgeblendet`,
+  hiddenFiles: (n) => `… weitere ${n} Dateien ausgeblendet`,
+  healthDanger: (n) => `${n} Konflikt/Status`,
+  healthDirty: (n) => `${n} geändert`,
+  healthSync: (n) => `${n} ungepusht/zurück`,
+  healthClean: (n) => `${n} sauber`,
+  pushBtn: (a) => `Push ↑${a}`,
+  pushConfirmBtn: (a) => `Wirklich pushen? (↑${a})`,
+  pushRunningBtn: "Push läuft…",
+  pushTip: "Lokale Commits mit git push veröffentlichen (ohne --force/--tags)",
+  pushGateTip: "Lokale Commits pushen (Push-Gate aktiv – läuft im Hintergrund)",
+  pushConfirmTip: "Nochmal klicken zum Ausführen von git push",
+  pushRunningTip: (g) => (g ? "Push-Gate läuft im Hintergrund…" : "Push läuft im Hintergrund…"),
+  pushTitleRunning: (g) => (g ? "Push-Gate läuft…" : "Push läuft…"),
+  pushTitleSuccess: "Erfolgreich gepusht",
+  pushTitleFailed: (c) => `Push fehlgeschlagen${c !== null ? ` (Exit ${c})` : ""}`,
+  pushBadgeRunning: "Push…",
+  pushBadgeFailed: "Push ✗",
+  pushStarting: (g) => (g ? "Push-Gate wird gestartet…" : "git push läuft…"),
+  logShow: "Log ▾",
+  logHide: "Log ▴",
+  logShowTip: "Push-Log anzeigen",
+  logHideTip: "Push-Log ausblenden",
+  sendErrorToChat: "Fehler an Chat",
+  sendErrorToChatTip: "Fehler-Log zur Analyse an den Chat senden",
+  dismissTip: "Push-Meldung schließen",
+  fetchBtn: "Fetch",
+  fetchBusy: "Fetch…",
+  fetchTip: "Remote-Status prüfen (git fetch --prune, ändert keine Dateien)",
+  githubBtn: "GitHub",
+  githubTip: "Repository im Browser auf GitHub öffnen",
+  contextBtn: "Kontext",
+  contextTip: "Status & Diff als Kontext an die nächste Chat-Nachricht anhängen",
+  reviewBtn: "Review",
+  reviewTip: "Uncommittete Änderungen vom Agenten im Chat prüfen lassen",
+  commitBtn: "Commit",
+  commitTip: "Englische Commit-Nachricht im Chat vorschlagen lassen (ohne Commit)",
+  commitShowTip: "Commit-Diff anzeigen",
+  commitHideTip: "Commit-Diff ausblenden",
+  unknownAuthor: "Unbekannt",
+  flashDetailsErr: "Details konnten nicht geladen werden",
+  flashPinErr: "Pin konnte nicht gespeichert werden",
+  flashRemoteOk: "Remote geprüft",
+  flashFetchErr: "Fetch fehlgeschlagen",
+  flashGlobalUnavailable: "Im Global-View nicht verfügbar",
+  flashContextOk: "Kontext angehängt",
+  flashContextErr: "Kontext nicht verfügbar",
+  flashReviewSent: "Review gestartet",
+  flashCommitSent: "Anfrage gesendet",
+  flashChatErr: "Chat-Nachricht fehlgeschlagen",
+  flashPushErr: "Push fehlgeschlagen",
+  flashPushSent: "Fehler an Chat gesendet",
+  contextLabel: (n) => `Git: ${n}`,
+  contextHeader: (n) => `# Git-Status: ${n}`,
+  contextPath: "Pfad",
+  contextBranch: "Branch",
+  contextSync: "Sync",
+  contextLastTag: "Letzter Tag",
+  contextState: "Zustand",
+  contextChangedFiles: (n) => `## Geänderte Dateien (${n})`,
+  contextDiffExcerpt: "## Diff-Auszug",
+  contextTruncated: "… (gekürzt)",
+  promptReview: (name, p, b) =>
+    `Bitte prüfe die aktuellen uncommitteten Änderungen im Repository "${name}" (${p}, Branch ${b}) auf Bugs, Randfälle und Sauberkeit.`,
+  promptCommit: (name, p, b) =>
+    `Bitte schlage eine prägnante englische Conventional-Commit-Nachricht für die aktuellen Änderungen im Repository "${name}" (${p}, Branch ${b}) vor (ohne zu committen).`,
+  promptPushError: (name, branch, code, tail) =>
+    `Beim \`git push\` im Repository "${name}"${branch ? ` (Branch \`${branch}\`)` : ""} ist ein Fehler aufgetreten (Exit ${code ?? "?"}). Bitte analysiere die Ausgabe und hilf mir beim Beheben:\n\n\`\`\`text\n${tail}\n\`\`\``,
+  gitStateLabel: (s) => {
+    switch (s) {
+      case "rebase": return "Rebase";
+      case "merge": return "Merge";
+      case "cherry-pick": return "Cherry-Pick";
+      case "revert": return "Revert";
+      default: return "";
+    }
+  },
+  errorByCode: (code, fallback) => {
+    switch (code) {
+      case "err_git_state": return "Push nicht möglich während Merge/Rebase aktiv ist.";
+      case "err_no_upstream": return "Kein Upstream-Branch konfiguriert.";
+      case "err_behind": return "Branch liegt hinter origin zurück – erst pullen/rebasen.";
+      case "err_nothing_to_push": return "Keine lokalen Commits zum Pushen vorhanden.";
+      case "err_push_timeout": return "Push-Timeout (15 Min.) überschritten.";
+      default: return fallback;
+    }
+  },
+  pulsePushRunning: (gate, names) => `${gate ? "Push-Gate läuft" : "Push läuft"}: ${names}…`,
+};
+
+const ja: Strings = {
+  loading: "読み込み中…",
+  noDetails: "詳細を読み込めていません。",
+  loadingDetails: "Git詳細を読み込み中…",
+  loadingCommitDiff: "コミット差分を読み込み中…",
+  commitDiffFailed: "コミット差分を取得できませんでした。",
+  commitNoChanges: "このコミットにファイル変更はありません。",
+  allCleanSynced: "✓ すべてクリーン・同期済み",
+  cleanShort: "✓ クリーン",
+  live: "Live",
+  pause: "停止",
+  refreshAria: "更新",
+  liveTipOn: (u) => `自動更新オン (8秒ごと) — クリックで一時停止 · ${u}`,
+  liveTipOff: (u) => `自動更新一時停止中 — クリックで有効化 · ${u}`,
+  refreshTip: (u) => `全リポジトリのGitステータスを再読み込み · ${u}`,
+  liveAriaPause: "自動更新を一時停止",
+  liveAriaEnable: "自動更新を有効化",
+  settingsAria: "設定",
+  settingsTip: "言語とプロジェクトフォルダ",
+  settingsTitle: "設定",
+  languageLabel: "言語",
+  langAuto: "自動",
+  foldersLabel: "プロジェクトフォルダ",
+  foldersHintAuto: "ホームディレクトリから自動検出しています。上書きする場合は1行に1パス入力。",
+  foldersHintCustom: "1行に1フォルダパスを入力（~ は展開されます）。",
+  foldersPlaceholder: "~/Projects\n~/Code",
+  saveBtn: "保存",
+  autoBtn: "自動",
+  settingsSaved: "保存しました",
+  invalidDirsWarn: (dirs) => `見つかりません: ${dirs.join(", ")}`,
+  filterAll: "すべて",
+  filterActive: "変更あり",
+  filterUnpushed: "未プッシュ",
+  filterPinned: "ピン留め",
+  filterAllTip: "ローカルのGitリポジトリをすべて表示",
+  filterActiveTip: "変更・コンフリクト・未同期コミットのあるリポジトリのみ表示",
+  filterUnpushedTip: "リモートより先行/遅延しているリポジトリのみ表示 (↑ / ↓)",
+  filterPinnedTip: "ピン留めしたリポジトリのみ表示",
+  emptyNoRepos: "Gitリポジトリが見つかりません。",
+  emptyNoReposAction: "フォルダを設定",
+  emptyAllClean: "すべてのリポジトリがクリーンです。",
+  emptyNoPinned: "ピン留めされたリポジトリはありません。",
+  emptyNoUnpushed: "未プッシュまたは遅延しているブランチはありません。",
+  groupPinned: "ピン留め",
+  groupActive: "アクティブ",
+  groupClean: "クリーン",
+  cleanHideTip: "クリーンなリポジトリを折りたたむ",
+  cleanShowTip: "クリーンなリポジトリを表示",
+  conflictsGroup: "コンフリクト",
+  stagedGroup: "ステージ済み",
+  modifiedGroup: "変更あり",
+  untrackedGroup: "未追跡",
+  stashesGroup: "スタッシュ",
+  recentCommits: "最近のコミット",
+  noUncommitted: "未コミットの変更はありません。",
+  selectRepoPrompt: "左側からリポジトリを選択してください。",
+  openFileTip: "サイドペインでファイルを開く",
+  pinTip: "先頭にピン留め",
+  unpinTip: "ピン留めを解除",
+  conflictShort: "競合",
+  newShort: "新規",
+  binaryShort: "bin",
+  aheadChip: (n) => `↑${n} 先行`,
+  behindChip: (n) => `↓${n} 遅延`,
+  stashCount: (n) => `スタッシュ ${n}`,
+  fileCount: (n) => `${n}ファイル`,
+  conflictCount: (n) => `競合 ${n}`,
+  branchCount: (n) => `${n}ブランチ`,
+  stateCount: (n) => `状態 ${n}`,
+  stateTip: (items) => `進行中のGit操作: ${items}`,
+  featureBranchesTip: (items) => `作業ブランチ: ${items}`,
+  hiddenLines: (n) => `… 他 ${n} 行を省略`,
+  hiddenFiles: (n) => `… 他 ${n} ファイルを省略`,
+  healthDanger: (n) => `競合/状態 ${n}`,
+  healthDirty: (n) => `変更 ${n}`,
+  healthSync: (n) => `未同期 ${n}`,
+  healthClean: (n) => `クリーン ${n}`,
+  pushBtn: (a) => `プッシュ ↑${a}`,
+  pushConfirmBtn: (a) => `実行しますか？ (↑${a})`,
+  pushRunningBtn: "プッシュ中…",
+  pushTip: "git push でローカルコミットを公開（--force / --tags なし）",
+  pushGateTip: "ローカルコミットをプッシュ（pre-pushフックあり・バックグラウンド実行）",
+  pushConfirmTip: "もう一度クリックして git push を実行",
+  pushRunningTip: (g) => (g ? "pre-pushフックをバックグラウンドで実行中…" : "プッシュをバックグラウンドで実行中…"),
+  pushTitleRunning: (g) => (g ? "Pushゲート実行中…" : "プッシュ中…"),
+  pushTitleSuccess: "プッシュ完了",
+  pushTitleFailed: (c) => `プッシュ失敗${c !== null ? ` (終了コード ${c})` : ""}`,
+  pushBadgeRunning: "Push…",
+  pushBadgeFailed: "Push ✗",
+  pushStarting: (g) => (g ? "pre-pushフックを開始しています…" : "git push を実行中…"),
+  logShow: "ログ ▾",
+  logHide: "ログ ▴",
+  logShowTip: "プッシュログを表示",
+  logHideTip: "プッシュログを隠す",
+  sendErrorToChat: "チャットへ送る",
+  sendErrorToChatTip: "エラーログをチャットに送って解析する",
+  dismissTip: "通知を閉じる",
+  fetchBtn: "フェッチ",
+  fetchBusy: "取得中…",
+  fetchTip: "リモート状態を確認（git fetch --prune、作業ファイルは変更しません）",
+  githubBtn: "GitHub",
+  githubTip: "ブラウザでGitHubリポジトリを開く",
+  contextBtn: "コンテキスト",
+  contextTip: "ステータスと差分を次のチャットメッセージに添付",
+  reviewBtn: "レビュー",
+  reviewTip: "未コミットの変更をチャットでレビューしてもらう",
+  commitBtn: "コミット案",
+  commitTip: "チャットでConventional Commitメッセージ案を作成（コミットはしません）",
+  commitShowTip: "コミット差分を表示",
+  commitHideTip: "コミット差分を隠す",
+  unknownAuthor: "不明",
+  flashDetailsErr: "詳細を取得できませんでした",
+  flashPinErr: "ピンを保存できませんでした",
+  flashRemoteOk: "リモート確認済み",
+  flashFetchErr: "フェッチに失敗しました",
+  flashGlobalUnavailable: "グローバルビューでは利用できません",
+  flashContextOk: "コンテキストを添付しました",
+  flashContextErr: "コンテキストは利用できません",
+  flashReviewSent: "レビューを開始しました",
+  flashCommitSent: "リクエストを送信しました",
+  flashChatErr: "メッセージを送信できませんでした",
+  flashPushErr: "プッシュに失敗しました",
+  flashPushSent: "エラーをチャットに送信しました",
+  contextLabel: (n) => `Git: ${n}`,
+  contextHeader: (n) => `# Gitステータス: ${n}`,
+  contextPath: "パス",
+  contextBranch: "ブランチ",
+  contextSync: "同期",
+  contextLastTag: "最新タグ",
+  contextState: "状態",
+  contextChangedFiles: (n) => `## 変更ファイル (${n})`,
+  contextDiffExcerpt: "## 差分の抜粋",
+  contextTruncated: "… (省略)",
+  promptReview: (name, p, b) =>
+    `リポジトリ「${name}」（${p}、ブランチ ${b}）の未コミットの変更について、バグやエッジケース、コードの整潔さをレビューしてください。`,
+  promptCommit: (name, p, b) =>
+    `リポジトリ「${name}」（${p}、ブランチ ${b}）の現在の変更に対して、簡潔な英語のConventional Commitメッセージを提案してください（コミットは実行しないでください）。`,
+  promptPushError: (name, branch, code, tail) =>
+    `リポジトリ「${name}」${branch ? `（ブランチ \`${branch}\`）` : ""}で \`git push\` が失敗しました（終了コード ${code ?? "?"}）。以下の出力を解析して修正を手伝ってください。\n\n\`\`\`text\n${tail}\n\`\`\``,
+  gitStateLabel: (s) => {
+    switch (s) {
+      case "rebase": return "リベース";
+      case "merge": return "マージ";
+      case "cherry-pick": return "チェリーピック";
+      case "revert": return "リバート";
+      default: return "";
+    }
+  },
+  errorByCode: (code, fallback) => {
+    switch (code) {
+      case "err_git_state": return "マージ/リベース中はプッシュできません。";
+      case "err_no_upstream": return "上流ブランチが設定されていません。";
+      case "err_behind": return "リモートより遅れています。先にプル/リベースしてください。";
+      case "err_nothing_to_push": return "プッシュするローカルコミットがありません。";
+      case "err_push_timeout": return "プッシュが15分でタイムアウトしました。";
+      default: return fallback;
+    }
+  },
+  pulsePushRunning: (gate, names) => `${gate ? "Pushゲート実行中" : "プッシュ中"}: ${names}…`,
+};
+
+export const translations: Record<Lang, Strings> = { en, de, ja };
+
+export function formatRelativeTime(unixSec: number | null, lang: Lang): string {
+  if (!unixSec || !Number.isFinite(unixSec)) return "";
+  const diffSec = Math.max(0, Math.floor(Date.now() / 1000 - unixSec));
+  if (lang === "de") {
+    if (diffSec < 60) return "gerade eben";
+    const m = Math.floor(diffSec / 60);
+    if (m < 60) return `vor ${m} Min.`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `vor ${h} Std.`;
+    const d = Math.floor(h / 24);
+    if (d < 30) return `vor ${d} T.`;
+    const mo = Math.floor(d / 30);
+    if (mo < 12) return `vor ${mo} Mon.`;
+    return `vor ${Math.floor(d / 365)} J.`;
+  }
+  if (lang === "ja") {
+    if (diffSec < 60) return "たった今";
+    const m = Math.floor(diffSec / 60);
+    if (m < 60) return `${m}分前`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}時間前`;
+    const d = Math.floor(h / 24);
+    if (d < 30) return `${d}日前`;
+    const mo = Math.floor(d / 30);
+    if (mo < 12) return `${mo}か月前`;
+    return `${Math.floor(d / 365)}年前`;
+  }
+  if (diffSec < 60) return "just now";
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo}mo ago`;
+  return `${Math.floor(d / 365)}y ago`;
+}
+
+export function formatUpdatedLabel(lastUpdatedAt: number | null, lang: Lang): string {
+  if (!lastUpdatedAt) return translations[lang].loading;
+  const diffSec = Math.max(0, Math.floor((Date.now() - lastUpdatedAt) / 1000));
+  if (lang === "de") {
+    if (diffSec < 60) return "Aktualisiert gerade eben";
+    const m = Math.floor(diffSec / 60);
+    if (m < 60) return `Aktualisiert vor ${m} Min.`;
+    const d = new Date(lastUpdatedAt);
+    return `Aktualisiert ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  if (lang === "ja") {
+    if (diffSec < 60) return "更新: たった今";
+    const m = Math.floor(diffSec / 60);
+    if (m < 60) return `更新: ${m}分前`;
+    const d = new Date(lastUpdatedAt);
+    return `更新: ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  if (diffSec < 60) return "Updated just now";
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `Updated ${m}m ago`;
+  const d = new Date(lastUpdatedAt);
+  return `Updated ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}

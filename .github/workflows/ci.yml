@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - name: Install dependencies
+        working-directory: mcp
+        run: npm ci
+      - name: Build bundles
+        working-directory: mcp
+        run: npm run build
+      - name: Check hook syntax
+        run: node --check hooks/session-start.mjs
+      - name: Check dist is up to date
+        run: git diff --exit-code mcp/dist
