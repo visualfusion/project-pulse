@@ -1,20 +1,38 @@
+<p align="left">
+  <img src="assets/logo.svg" width="56" height="56" alt="Project Pulse logo" />
+</p>
+
 # Project Pulse
 
-A live, clutter-free Git status dashboard plugin for **Google Antigravity** (side pane & full-page global view). Zero-install, cross-platform, and localized in **English, German, and Japanese** (`EN` / `DE` / `JA`).
+A local Git status and quick-action plugin for [Google Antigravity](https://antigravity.google). It runs in the side pane or as a full-page view in the sidebar, with UI localization in English, German, and Japanese.
 
-## Features
+## What it does
 
-- **Signal-first overview:** Grouped into **Pinned**, **Active**, and collapsible **Clean** repositories. Clean repos show a quiet green dot; badges appear only for actionable states (`dirty`, `↑` ahead, `↓` behind, conflicts, rebase/merge, stashes).
-- **Header pulse line & health bar:** Repository-wide summary (`files`, `↑`, `↓`, feature branches, stashes, or live push-gate status) plus a proportional 2.5px status bar across all repos.
-- **Quick filters, search & hover pin:** `All` / `Active` / `Unpushed` / `Pinned` pills plus an expandable quick search (`/` shortcut, `Esc` to close). Hovering a repo row cross-fades the status dot on the left into a pin toggle, keeping badges flush right without layout shift.
-- **Daily Git actions without leaving Antigravity:**
-  - **Stage / unstage & commit:** Per-file `+`/`−`, group-level `Stage all`/`Unstage all`, and a compact commit bar (respects `pre-commit` hooks).
-  - **Sync:** Safe `Pull ↓N` (`git pull --ff-only`), `Fetch`, `Fetch all` (4 concurrent), and push-gate aware async `Push ↑N` (never `--force`, `--no-verify`, or `--tags`) with 2-click confirmation, live log, and one-click **Send to chat** on failure.
-  - **Branches, discard & stashes:** Click the branch chip to switch or create local branches. Discard tracked unstaged changes with 2-click confirmation (untracked files are never deleted). Stash changes, pop, or drop stashes with 2-click confirmation.
-- **Collapsible file & commit diffs:** Changes grouped by `Conflicts`, `Staged`, `Modified`, and `Untracked` with `+`/`−` stats. Click any recent commit to inspect its body, author, file stats, and `-U2` diffs (auto-expanded when ≤ 3 files).
-- **Live auto-refresh:** Flicker-free 8-second polling (pauses automatically when hidden) with change diffing, scroll preservation, and a persistent **Live / Pause** toggle.
-- **Adaptive layout & Antigravity integration:** Compact accordion in the side pane (`< 720px`) and master-detail split in the global view (`≥ 720px`). Open files in the side pane, attach Git context to your next message, trigger review/commit prompts, or open the repo on GitHub.
-- **Zero-install distribution:** Pre-bundled `mcp/dist/server.mjs` and `mcp/dist/app.html` — no `npm install` required for users.
+Project Pulse scans one or more local folders for Git repositories and separates repos that need attention (uncommitted changes, unpushed commits, conflicts, or active rebase/merge states) from clean ones. A summary line and thin status bar under the header track open files, ahead/behind counts, feature branches, and stashes across all repositories at once.
+
+In a narrow side pane it renders as a compact accordion. In a wider pane or the global sidebar view (720px and up) it switches to a split view with the repository list on the left and full details on the right.
+
+### Everyday Git actions
+
+Project Pulse covers routine tasks so you do not have to switch to a terminal for small steps:
+
+- Inspect staged, unstaged, and untracked files with `+`/`-` line counts and collapsible diffs.
+- Click recent commits to read their message body, author, file stats, and diffs.
+- Stage or unstage individual files or whole groups, then commit directly from the panel (pre-commit hooks run normally).
+- Switch local branches or create a new one from the branch pill.
+- Run `git fetch --prune` on one repository or across all repositories at once.
+- Pull fast-forward changes (`git pull --ff-only`) when a branch is behind and the working tree is clean.
+- Push local commits in the background with a 2-click confirmation and live output log. Because the push runs inside the MCP server process, long `pre-push` hooks keep running even if you close the side pane. If a push fails, you can send the error log straight to your active chat.
+- Discard tracked unstaged changes (2-click confirmation) or stash, pop, and drop changes.
+- Open any changed file in Antigravity's side pane, attach a repo's status and diff to your next chat message, or open the repository on GitHub.
+
+Background polling refreshes visible repositories every 8 seconds and only re-renders when something changed. You can pause it from the Live pill in the header.
+
+## Safety and privacy
+
+- Runs locally over stdio. No telemetry, no analytics, and no network traffic outside your own `git fetch`, `git pull`, and `git push` commands.
+- Never runs `--force`, `--no-verify`, or `--tags`.
+- Never deletes untracked files. Discard only reverts tracked files via `git checkout -- <file>`.
 
 ## Requirements
 
@@ -24,11 +42,13 @@ A live, clutter-free Git status dashboard plugin for **Google Antigravity** (sid
 
 ## Install
 
+`mcp/dist/server.mjs` and `mcp/dist/app.html` are pre-bundled in the repository, so you do not need to run `npm install`.
+
 ```bash
 agy plugin install https://github.com/visualfusion/project-pulse
 ```
 
-Or validate and install from a local clone:
+Or install from a local clone:
 
 ```bash
 git clone https://github.com/visualfusion/project-pulse
@@ -38,23 +58,30 @@ agy plugin install ./project-pulse
 
 ## Usage
 
-- Open **Project Pulse** from the side pane `+` menu, the left sidebar (full-page global view), or by typing **`/pulse`** in chat.
-- Click the **gear icon** in the header to:
-  - Switch language between **Auto** (follows Antigravity locale), **EN**, **DE**, and **JA**.
-  - Configure one or more project root directories (`~` is expanded).
+Open Project Pulse from the side pane `+` menu, from the left sidebar, or by typing `/pulse` in chat.
 
-### Project folder discovery
+Click the gear icon in the header to switch the language (`Auto`, `EN`, `DE`, `JA`) or configure your project folders.
 
-If no folders are configured in Settings, Project Pulse uses `PROJECT_PULSE_DIRS` (separated by `:` on macOS/Linux or `;` on Windows) or auto-detects existing folders in your home directory that contain Git repositories (`~/Projects`, `~/Projekte`, `~/Developer`, `~/Code`, `~/dev`, `~/src`, `~/workspace`, `~/repos`, `~/git`).
+### Folder discovery
 
-### Optional: Auto-open on new conversations
+If you leave the folder list empty in Settings, Project Pulse checks `PROJECT_PULSE_DIRS` (separated by `:` on macOS/Linux or `;` on Windows). If that variable is unset, it scans common folders in your home directory that contain Git repositories (`~/Projects`, `~/Projekte`, `~/Developer`, `~/Code`, `~/dev`, `~/src`, `~/workspace`, `~/repos`, `~/git`).
 
-An opt-in `SessionStart` hook is bundled in `hooks.json` with `"enabled": false`. Set `"enabled": true` to have Antigravity open Project Pulse alongside the first turn of each new chat.
+### Auto-open on new chats (optional)
 
-## Keyboard Shortcuts (Antigravity)
+An opt-in `SessionStart` hook lives in `hooks.json` with `"enabled": false`. Change it to `true` if you want Antigravity to open Project Pulse automatically on the first turn of each new conversation.
 
-- `Cmd + Option + B` (macOS) / `Ctrl + Alt + B` (Windows/Linux): Show or hide the side pane.
-- `Cmd + Shift + . / ,` (macOS) / `Ctrl + Shift + . / ,` (Windows/Linux): Cycle between side pane tabs.
+## Shortcuts
+
+Inside Project Pulse:
+
+- `/` opens the repository and branch search.
+- `Esc` closes search, the branch menu, or settings.
+- `Enter` submits the commit message or creates a new branch.
+
+In Antigravity:
+
+- `Cmd + Option + B` (macOS) / `Ctrl + Alt + B` (Windows/Linux) toggles the side pane.
+- `Cmd + Shift + .` or `,` (macOS) / `Ctrl + Shift + .` or `,` (Windows/Linux) cycles side pane tabs.
 
 ## Development
 
@@ -64,13 +91,13 @@ npm ci
 npm run build
 ```
 
-Validate the plugin bundle:
+Validate the plugin bundle before publishing:
 
 ```bash
 agy plugin validate --strict .
 ```
 
-The build outputs both `mcp/dist/app.html` (single-file MCP App UI) and `mcp/dist/server.mjs` (self-contained ESM MCP server).
+The build writes both `mcp/dist/app.html` and `mcp/dist/server.mjs`.
 
 ## License
 
