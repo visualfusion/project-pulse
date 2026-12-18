@@ -108,6 +108,7 @@ interface RepoDetails {
   name: string;
   repoPath: string;
   branch: string;
+  branches?: string[];
   ahead: number;
   behind: number;
   gitState: GitState;
@@ -189,6 +190,18 @@ let pushPollTimer: number | null = null;
 let lastPushSig = "";
 let isRefreshing = false;
 let isManualRefreshing = false;
+let isFetchingAll = false;
+let searchOpen = false;
+let searchQuery = "";
+let branchMenuRepo: string | null = null;
+let branchInputDraft = "";
+let discardConfirmKey: string | null = null;
+let discardConfirmTimer: number | null = null;
+let dropStashConfirmKey: string | null = null;
+let dropStashConfirmTimer: number | null = null;
+const pullingRepos = new Set<string>();
+const committingRepos = new Set<string>();
+const commitDrafts = new Map<string, string>();
 let lastUpdatedAt: number | null = null;
 let lastReposSignature = "";
 let statusFlash: StatusFlash | null = null;
@@ -239,6 +252,10 @@ function syncLang() {
 const SVG = {
   refresh: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5"/><path d="M13.5 2.5v3h-3"/></svg>`,
   settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  search: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.8 13.8"/></svg>`,
+  plus: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>`,
+  minus: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.2 8h9.6"/></svg>`,
+  undo: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5H9.5a3.5 3.5 0 1 1 0 7H6"/><path d="M6 4L3.5 6.5 6 9"/></svg>`,
   pin: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 2.3l4 4-1.5 1.5-1.1-.4-2.8 2.8.4 1.8-1.2 1.2-2.6-2.6-2.7 2.7-.5-.5 2.7-2.7L1.8 7.5 3 6.3l1.8.4 2.8-2.8-.4-1.1 2.5-.5z"/></svg>`,
   pinFilled: `<svg viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 2.3l4 4-1.5 1.5-1.1-.4-2.8 2.8.4 1.8-1.2 1.2-2.6-2.6-2.7 2.7-.5-.5 2.7-2.7L1.8 7.5 3 6.3l1.8.4 2.8-2.8-.4-1.1 2.5-.5z"/></svg>`,
   openFile: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5H4.5A1.5 1.5 0 0 0 3 4v8a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 13 12V6.5"/><path d="M9 2.5l4 4"/><path d="M7.5 9.5l3.5-3.5"/></svg>`,
@@ -325,10 +342,18 @@ function sortPinned(a: RepoInfo, b: RepoInfo): number {
 }
 
 function getFilteredRepos(): RepoInfo[] {
-  if (filter === "active") return repos.filter(isRepoActive);
-  if (filter === "unpushed") return repos.filter(isRepoUnpushed);
-  if (filter === "pinned") return repos.filter((r) => r.pinned);
-  return repos;
+  let base = repos;
+  if (filter === "active") base = repos.filter(isRepoActive);
+  else if (filter === "unpushed") base = repos.filter(isRepoUnpushed);
+  else if (filter === "pinned") base = repos.filter((r) => r.pinned);
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return base;
+  return base.filter(
+    (r) =>
+      r.name.toLowerCase().includes(q) ||
+      r.branch.toLowerCase().includes(q) ||
+      (r.rootLabel || "").toLowerCase().includes(q)
+  );
 }
 
 function getOrderedVisibleRepos(): RepoInfo[] {
@@ -415,6 +440,28 @@ function renderFileRow(repoId: string, file: FileChange): string {
     ? `<button class="icon-btn file-open-btn" type="button" data-tip="${escapeHtml(s.openFileTip)}" aria-label="${escapeHtml(s.openFileTip)}" data-action="open-file" data-repo="${escapeHtml(repoId)}" data-uri="${escapeHtml(file.fileUri)}">${SVG.openFile}</button>`
     : "";
 
+  const fileActions: string[] = [];
+  if (file.group === "staged") {
+    fileActions.push(
+      `<button class="icon-btn file-act-btn" type="button" data-tip="${escapeHtml(s.unstageBtnTip)}" aria-label="${escapeHtml(s.unstageBtnTip)}" data-action="unstage-file" data-repo="${escapeHtml(repoId)}" data-path="${escapeHtml(file.path)}">${SVG.minus}</button>`
+    );
+  } else if (file.group === "unstaged") {
+    const discKey = `${repoId}|${file.path}`;
+    const isConfirm = discardConfirmKey === discKey;
+    fileActions.push(
+      `<button class="icon-btn file-act-btn ${isConfirm ? "file-act-danger" : ""}" type="button" data-tip="${escapeHtml(
+        isConfirm ? s.discardConfirmTip : s.discardTip
+      )}" aria-label="${escapeHtml(isConfirm ? s.discardConfirmTip : s.discardTip)}" data-action="discard-file" data-repo="${escapeHtml(repoId)}" data-path="${escapeHtml(file.path)}">${SVG.undo}</button>`
+    );
+    fileActions.push(
+      `<button class="icon-btn file-act-btn" type="button" data-tip="${escapeHtml(s.stageBtnTip)}" aria-label="${escapeHtml(s.stageBtnTip)}" data-action="stage-file" data-repo="${escapeHtml(repoId)}" data-path="${escapeHtml(file.path)}">${SVG.plus}</button>`
+    );
+  } else if (file.group === "untracked") {
+    fileActions.push(
+      `<button class="icon-btn file-act-btn" type="button" data-tip="${escapeHtml(s.stageBtnTip)}" aria-label="${escapeHtml(s.stageBtnTip)}" data-action="stage-file" data-repo="${escapeHtml(repoId)}" data-path="${escapeHtml(file.path)}">${SVG.plus}</button>`
+    );
+  }
+
   const diffHtml =
     isOpen && hasDiff
       ? `<div class="diff-box ${justOpenedKey === `diff:${diffKey}` ? "anim-reveal" : ""}">${formatDiffHtml(file.diff || "")}${
@@ -435,7 +482,7 @@ function renderFileRow(repoId: string, file: FileChange): string {
           dir ? `<span class="f-dir">${escapeHtml(dir)}</span>` : ""
         }<span class="f-base">${escapeHtml(base)}</span></span>
         <span class="f-stats">${statsHtml}</span>
-        ${openBtn}
+        <span class="file-actions">${fileActions.join("")}${openBtn}</span>
       </div>
       ${diffHtml}
     </div>
@@ -446,14 +493,18 @@ function renderFileGroup(
   repoId: string,
   title: string,
   files: FileChange[],
-  accentClass = ""
+  accentClass = "",
+  headerAction = ""
 ): string {
   if (files.length === 0) return "";
   return `
     <div class="detail-section">
-      <div class="section-head ${accentClass}">
-        <span>${escapeHtml(title)}</span>
-        <span class="section-count">${files.length}</span>
+      <div class="section-head-row">
+        <div class="section-head ${accentClass}">
+          <span>${escapeHtml(title)}</span>
+          <span class="section-count">${files.length}</span>
+        </div>
+        ${headerAction}
       </div>
       <div class="file-list">
         ${files.map((f) => renderFileRow(repoId, f)).join("")}
@@ -622,6 +673,29 @@ function renderPushBanner(repoId: string): string {
   `;
 }
 
+function renderBranchMenu(repoId: string, d: RepoDetails): string {
+  if (branchMenuRepo !== repoId) return "";
+  const s = t();
+  const branches = Array.isArray(d.branches) && d.branches.length > 0 ? d.branches : [d.branch];
+  return `
+    <div class="branch-menu ${justOpenedKey === `branch:${repoId}` ? "anim-reveal" : ""}">
+      <div class="branch-menu-title">${escapeHtml(s.localBranchesLabel)}</div>
+      <div class="branch-list">
+        ${branches
+          .map(
+            (b) =>
+              `<button class="branch-item ${b === d.branch ? "is-current" : ""}" type="button" data-action="switch-branch" data-repo="${escapeHtml(repoId)}" data-branch="${escapeHtml(b)}"><code>${escapeHtml(b)}</code>${b === d.branch ? `<span class="branch-check">✓</span>` : ""}</button>`
+          )
+          .join("")}
+      </div>
+      <div class="branch-create">
+        <input class="branch-input" type="text" data-focus-id="branch:${escapeHtml(repoId)}" data-branch-repo="${escapeHtml(repoId)}" placeholder="${escapeHtml(s.newBranchPlaceholder)}" value="${escapeHtml(branchInputDraft)}" />
+        <button class="push-mini-btn is-info" type="button" data-action="create-branch" data-repo="${escapeHtml(repoId)}">${escapeHtml(s.createBranchBtn)}</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
   const s = t();
   if (loadingRepos.has(repoId) && !detailsCache.has(repoId)) {
@@ -658,6 +732,18 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
   }
 
   const actionBtns: string[] = [];
+  const isPulling = pullingRepos.has(repoId);
+  if (d.behind > 0 && !d.gitState) {
+    actionBtns.push(
+      `<button class="act-btn act-btn-pull" type="button" data-action="pull-repo" data-repo="${escapeHtml(repoId)}" ${
+        isPulling ? "disabled" : ""
+      } data-tip="${escapeHtml(
+        d.files.some((f) => f.group !== "untracked") ? s.pullDirtyTip : s.pullTip
+      )}" aria-label="${escapeHtml(s.pullBtn(d.behind))}">${SVG.download}<span>${escapeHtml(
+        isPulling ? s.pullingBtn : s.pullBtn(d.behind)
+      )}</span></button>`
+    );
+  }
   const pushJob = pushJobs.get(repoId);
   const canShowPush =
     (d.ahead > 0 && d.behind === 0 && !d.gitState) || pushJob?.status === "running";
@@ -686,6 +772,11 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
       isFetching ? s.fetchBusy : s.fetchBtn
     )}</span></button>`
   );
+  if (d.files.length > 0 && !d.gitState) {
+    actionBtns.push(
+      `<button class="act-btn" type="button" data-action="stash-push" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(s.stashTip)}" aria-label="${escapeHtml(s.stashBtn)}">${SVG.stash}<span>${escapeHtml(s.stashBtn)}</span></button>`
+    );
+  }
   if (d.remoteUrl && canOpenLinks) {
     actionBtns.push(
       `<button class="act-btn" type="button" data-action="open-remote" data-url="${escapeHtml(d.remoteUrl)}" data-tip="${escapeHtml(s.githubTip)}" aria-label="${escapeHtml(s.githubBtn)}">${SVG.external}<span>${escapeHtml(s.githubBtn)}</span></button>`
@@ -705,36 +796,66 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
     );
   }
 
+  const branchChipBtn = `<button class="branch branch-btn ${isDefaultBranch(d.branch) ? "" : "branch-feature"}" type="button" data-action="toggle-branch-menu" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(s.branchSwitchTip)}" aria-label="${escapeHtml(s.branchSwitchTip)}">${escapeHtml(d.branch)} ▾</button>`;
+
   const headerHtml =
     mode === "pane"
       ? `<div class="pane-head">
           <div class="pane-title-row">
             <h2 class="pane-title">${escapeHtml(d.name)}</h2>
-            <code class="branch ${isDefaultBranch(d.branch) ? "" : "branch-feature"}">${escapeHtml(d.branch)}</code>
+            ${branchChipBtn}
             <button class="icon-btn pin-btn ${repoSummary?.pinned ? "is-pinned" : ""} ${justPinnedRepo === repoId ? "is-just-pinned" : ""}" type="button" data-action="toggle-pin" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(
               repoSummary?.pinned ? s.unpinTip : s.pinTip
             )}" aria-label="${escapeHtml(repoSummary?.pinned ? s.unpinTip : s.pinTip)}">${
               repoSummary?.pinned ? SVG.pinFilled : SVG.pin
             }</button>
           </div>
+          ${renderBranchMenu(repoId, d)}
           ${metaBadges.length ? `<div class="chip-row">${metaBadges.join("")}</div>` : ""}
         </div>`
-      : metaBadges.length
-        ? `<div class="chip-row">${metaBadges.join("")}</div>`
-        : "";
+      : `<div class="inline-branch-head">
+          <div class="chip-row">${branchChipBtn}${metaBadges.join("")}</div>
+          ${renderBranchMenu(repoId, d)}
+        </div>`;
 
   const conflicts = d.files.filter((f) => f.group === "conflict");
   const staged = d.files.filter((f) => f.group === "staged");
   const unstaged = d.files.filter((f) => f.group === "unstaged");
   const untracked = d.files.filter((f) => f.group === "untracked");
 
+  const unstageAllAction =
+    staged.length > 0 && !d.gitState
+      ? `<button class="section-action" type="button" data-action="unstage-all" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(s.unstageAllTip)}">${escapeHtml(s.unstageAllBtn)}</button>`
+      : "";
+  const stageAllAction =
+    unstaged.length + untracked.length > 0 && !d.gitState
+      ? `<button class="section-action" type="button" data-action="stage-all" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(s.stageAllTip)}">${escapeHtml(s.stageAllBtn)}</button>`
+      : "";
+
+  const isCommitting = committingRepos.has(repoId);
+  const draft = commitDrafts.get(repoId) || "";
+  const canCommitNow = staged.length > 0 && draft.trim().length > 0 && !isCommitting;
+  const commitBoxHtml =
+    d.files.length > 0 && !d.gitState
+      ? `<div class="commit-bar">
+          <input class="commit-input" type="text" data-focus-id="commit:${escapeHtml(repoId)}" data-commit-repo="${escapeHtml(repoId)}" placeholder="${escapeHtml(s.commitPlaceholder)}" value="${escapeHtml(draft)}" ${
+            isCommitting ? "disabled" : ""
+          } />
+          <button class="act-btn ${staged.length > 0 ? "act-btn-push" : ""}" type="button" data-action="commit-repo" data-repo="${escapeHtml(repoId)}" ${
+            canCommitNow ? "" : "disabled"
+          } data-tip="${escapeHtml(staged.length > 0 ? s.commitActionTip : s.commitNeedStagedTip)}">${escapeHtml(
+            isCommitting ? s.committingBtn : s.commitActionBtn(staged.length)
+          )}</button>
+        </div>`
+      : "";
+
   const filesSection =
     d.files.length > 0
       ? [
           renderFileGroup(repoId, s.conflictsGroup, conflicts, "section-danger"),
-          renderFileGroup(repoId, s.stagedGroup, staged, "section-ok"),
-          renderFileGroup(repoId, s.modifiedGroup, unstaged),
-          renderFileGroup(repoId, s.untrackedGroup, untracked),
+          renderFileGroup(repoId, s.stagedGroup, staged, "section-ok", unstageAllAction),
+          renderFileGroup(repoId, s.modifiedGroup, unstaged, "", unstaged.length > 0 ? stageAllAction : ""),
+          renderFileGroup(repoId, s.untrackedGroup, untracked, "", unstaged.length === 0 ? stageAllAction : ""),
         ].join("")
       : `<div class="clean-note">${escapeHtml(s.noUncommitted)}</div>`;
 
@@ -747,14 +868,20 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
           </div>
           <div class="simple-list">
             ${d.stashes
-              .map(
-                (st) => `
+              .map((st) => {
+                const dropKey = `${repoId}|${st.ref}`;
+                const isDropConfirm = dropStashConfirmKey === dropKey;
+                return `
               <div class="stash-row">
                 <code class="commit-hash">${escapeHtml(st.ref)}</code>
-                <span class="stash-msg">${escapeHtml(st.message)}</span>
+                <span class="stash-msg" title="${escapeHtml(st.message)}">${escapeHtml(st.message)}</span>
                 <span class="time-muted">${escapeHtml(formatRelativeTime(st.timestamp, currentLang))}</span>
-              </div>`
-              )
+                <span class="stash-actions">
+                  <button class="push-mini-btn" type="button" data-action="stash-pop" data-repo="${escapeHtml(repoId)}" data-ref="${escapeHtml(st.ref)}" data-tip="${escapeHtml(s.stashPopTip)}">${escapeHtml(s.stashPopBtn)}</button>
+                  <button class="icon-btn file-act-btn ${isDropConfirm ? "file-act-danger" : ""}" type="button" data-action="stash-drop" data-repo="${escapeHtml(repoId)}" data-ref="${escapeHtml(st.ref)}" data-tip="${escapeHtml(isDropConfirm ? s.stashDropConfirmTip : s.stashDropTip)}" aria-label="${escapeHtml(isDropConfirm ? s.stashDropConfirmTip : s.stashDropTip)}">${SVG.close}</button>
+                </span>
+              </div>`;
+              })
               .join("")}
           </div>
         </div>`
@@ -784,6 +911,7 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
         }
       </div>
       ${renderPushBanner(repoId)}
+      ${commitBoxHtml}
       ${filesSection}
       ${stashesSection}
       ${commitsSection}
@@ -1074,50 +1202,59 @@ function updateTimestampLabel() {
   if (refreshBtn) refreshBtn.dataset.tip = getRefreshTip();
 }
 
+function renderListContent(): string {
+  const s = t();
+  const filtered = getFilteredRepos();
+  if (filtered.length === 0) {
+    if (repos.length === 0) {
+      return `<div class="empty"><div>${escapeHtml(s.emptyNoRepos)}</div><button class="act-btn empty-btn" type="button" data-action="open-settings">${escapeHtml(s.emptyNoReposAction)}</button></div>`;
+    }
+    if (searchQuery.trim()) {
+      return `<div class="empty">${escapeHtml(s.emptyNoMatches)}</div>`;
+    }
+    return `<div class="empty">${escapeHtml(
+      filter === "active"
+        ? s.emptyAllClean
+        : filter === "pinned"
+          ? s.emptyNoPinned
+          : s.emptyNoUnpushed
+    )}</div>`;
+  }
+  const pinned = filtered.filter((r) => r.pinned).sort(sortPinned);
+  const active = filtered.filter((r) => !r.pinned && isRepoActive(r)).sort(sortActive);
+  const clean = filtered
+    .filter((r) => !r.pinned && !isRepoActive(r))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return [
+    renderGroup(s.groupPinned, pinned, "clean", false, false, 0),
+    renderGroup(s.groupActive, active, "active", false, false, pinned.length),
+    renderGroup(
+      s.groupClean,
+      clean,
+      "clean",
+      true,
+      prefs.cleanCollapsed && filter === "all" && !searchQuery.trim(),
+      pinned.length + active.length
+    ),
+  ].join("");
+}
+
 function render() {
   hideTooltip();
   const s = t();
   const prevTextarea = rootEl.querySelector<HTMLTextAreaElement>("#dirs-input");
   const savedDraft = settingsOpen && prevTextarea ? prevTextarea.value : null;
+  const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+  const focusId = activeEl?.dataset?.focusId || null;
+  const selStart = activeEl && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+  const selEnd = activeEl && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
   const sidebarScroll = rootEl.querySelector<HTMLElement>(".sidebar")?.scrollTop ?? 0;
   const detailScroll = rootEl.querySelector<HTMLElement>(".detail-pane")?.scrollTop ?? 0;
 
   const activeCount = repos.filter(isRepoActive).length;
   const unpushedCount = repos.filter(isRepoUnpushed).length;
   const pinnedCount = repos.filter((r) => r.pinned).length;
-
-  const filtered = getFilteredRepos();
-  const pinned = filtered.filter((r) => r.pinned).sort(sortPinned);
-  const active = filtered.filter((r) => !r.pinned && isRepoActive(r)).sort(sortActive);
-  const clean = filtered
-    .filter((r) => !r.pinned && !isRepoActive(r))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const listContent =
-    filtered.length === 0
-      ? `<div class="empty">${
-          repos.length === 0
-            ? `<div>${escapeHtml(s.emptyNoRepos)}</div><button class="act-btn empty-btn" type="button" data-action="open-settings">${escapeHtml(s.emptyNoReposAction)}</button>`
-            : escapeHtml(
-                filter === "active"
-                  ? s.emptyAllClean
-                  : filter === "pinned"
-                    ? s.emptyNoPinned
-                    : s.emptyNoUnpushed
-              )
-        }</div>`
-      : [
-          renderGroup(s.groupPinned, pinned, "clean", false, false, 0),
-          renderGroup(s.groupActive, active, "active", false, false, pinned.length),
-          renderGroup(
-            s.groupClean,
-            clean,
-            "clean",
-            true,
-            prefs.cleanCollapsed && filter === "all",
-            pinned.length + active.length
-          ),
-        ].join("");
+  const listContent = renderListContent();
 
   const hasRunningPush = [...pushJobs.values()].some((j) => j.status === "running");
   const pulseClasses = `brand-pulse${hasRunningPush ? " is-pushing" : ""}${
@@ -1139,12 +1276,24 @@ function render() {
             <span class="live-dot" aria-hidden="true"></span>
             <span>${escapeHtml(prefs.autoRefresh ? s.live : s.pause)}</span>
           </button>
+          <button class="icon-btn ${searchOpen ? "is-active-icon" : ""}" type="button" data-action="toggle-search" data-tip="${escapeHtml(s.searchTip)}" aria-label="${escapeHtml(s.searchTip)}">${SVG.search}</button>
+          <button class="icon-btn ${isFetchingAll ? "is-busy-pulse" : ""}" type="button" data-action="fetch-all" data-tip="${escapeHtml(isFetchingAll ? s.fetchAllBusyTip : s.fetchAllTip)}" aria-label="${escapeHtml(s.fetchAllTip)}" ${
+            isFetchingAll ? "disabled" : ""
+          }>${SVG.download}</button>
           <button class="icon-btn ${settingsOpen ? "is-active-icon" : ""}" type="button" data-action="toggle-settings" data-tip="${escapeHtml(s.settingsTip)}" aria-label="${escapeHtml(s.settingsAria)}">${SVG.settings}</button>
           <button class="icon-btn refresh-btn ${isManualRefreshing ? "is-spinning" : ""}" type="button" data-action="refresh" data-tip="${escapeHtml(getRefreshTip())}" aria-label="${escapeHtml(s.refreshAria)}" ${
             isManualRefreshing ? "disabled" : ""
           }>${SVG.refresh}</button>
         </div>
       </div>
+      ${
+        searchOpen
+          ? `<div class="search-row ${justOpenedKey === "search" ? "anim-reveal" : ""}">
+              <input id="repo-search-input" class="search-input" type="text" data-focus-id="search" placeholder="${escapeHtml(s.searchPlaceholder)}" value="${escapeHtml(searchQuery)}" />
+              <button class="icon-btn search-clear-btn" type="button" data-action="clear-search" data-tip="${escapeHtml(s.searchClearTip)}" aria-label="${escapeHtml(s.searchClearTip)}">${SVG.close}</button>
+            </div>`
+          : ""
+      }
       <div class="filter-row" role="tablist" aria-label="Filter">
         <button class="pill ${filter === "all" ? "is-active" : ""}" type="button" data-action="set-filter" data-filter="all" data-tip="${escapeHtml(s.filterAllTip)}" aria-label="${escapeHtml(s.filterAllTip)}">${escapeHtml(s.filterAll)} <span>${repos.length}</span></button>
         <button class="pill ${filter === "active" ? "is-active" : ""}" type="button" data-action="set-filter" data-filter="active" data-tip="${escapeHtml(s.filterActiveTip)}" aria-label="${escapeHtml(s.filterActiveTip)}">${escapeHtml(s.filterActive)} <span>${activeCount}</span></button>
@@ -1177,6 +1326,21 @@ function render() {
   if (savedDraft !== null) {
     const nextTextarea = rootEl.querySelector<HTMLTextAreaElement>("#dirs-input");
     if (nextTextarea) nextTextarea.value = savedDraft;
+  }
+  if (focusId) {
+    const nextFocus = rootEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[data-focus-id="${CSS.escape(focusId)}"]`
+    );
+    if (nextFocus) {
+      nextFocus.focus();
+      if (selStart !== null && selEnd !== null && typeof nextFocus.setSelectionRange === "function") {
+        try {
+          nextFocus.setSelectionRange(selStart, selEnd);
+        } catch {
+          // Ignore for unsupported input types
+        }
+      }
+    }
   }
   const nextSidebar = rootEl.querySelector<HTMLElement>(".sidebar");
   if (nextSidebar && sidebarScroll > 0) nextSidebar.scrollTop = sidebarScroll;
@@ -1661,6 +1825,263 @@ async function sendPushErrorToChat(repoId: string) {
   }
 }
 
+function applySingleRepoResult(
+  repoId: string,
+  payload?: { repo?: RepoInfo; details?: RepoDetails; updatedAt?: string }
+) {
+  if (!payload) return;
+  if (payload.repo) {
+    repos = repos.map((r) => (r.id === repoId ? payload.repo! : r));
+    prevRepoMap.set(repoId, JSON.stringify(payload.repo));
+    lastReposSignature = JSON.stringify(repos);
+  }
+  if (payload.details) {
+    detailsCache.set(repoId, payload.details);
+  }
+  if (payload.updatedAt) {
+    const parsed = Date.parse(payload.updatedAt);
+    if (Number.isFinite(parsed)) lastUpdatedAt = parsed;
+  }
+  markRepoChanged(repoId);
+}
+
+async function fetchAllRepos() {
+  if (isFetchingAll) return;
+  isFetchingAll = true;
+  render();
+  try {
+    const res = await app.callServerTool({ name: "fetch_all_repos", arguments: {} });
+    const payload = res.structuredContent as
+      | (Payload & { fetchedCount?: number; failedCount?: number })
+      | undefined;
+    applyPayload(payload, false);
+    const activeTarget = wideQuery.matches && selectedRepo ? [selectedRepo] : [...expanded];
+    for (const id of activeTarget) {
+      void loadDetails(id);
+    }
+    if (activeTarget.length > 0 && typeof payload?.fetchedCount === "number") {
+      setFlash(
+        activeTarget[0],
+        t().flashFetchAllOk(payload.fetchedCount, payload.failedCount || 0),
+        payload.failedCount ? "err" : "ok"
+      );
+    }
+  } catch {
+    // Keep existing state visible
+  } finally {
+    isFetchingAll = false;
+    render();
+    triggerHeartbeat();
+  }
+}
+
+async function pullRepo(repoId: string) {
+  if (pullingRepos.has(repoId)) return;
+  pullingRepos.add(repoId);
+  render();
+  try {
+    const res = await app.callServerTool({ name: "pull_repo", arguments: { repo: repoId } });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; errorCode?: string | null; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, t().errorByCode(payload?.errorCode, payload?.error || t().flashFetchErr), "err");
+      return;
+    }
+    setFlash(repoId, t().flashPulledOk, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : t().flashFetchErr, "err");
+  } finally {
+    pullingRepos.delete(repoId);
+    render();
+  }
+}
+
+async function stageFiles(repoId: string, args: { paths?: string[]; all?: boolean }) {
+  try {
+    const res = await app.callServerTool({
+      name: "stage_files",
+      arguments: { repo: repoId, ...args },
+    });
+    const payload = res.structuredContent as { repo?: RepoInfo; details?: RepoDetails; updatedAt?: string } | undefined;
+    applySingleRepoResult(repoId, payload);
+    render();
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Stage failed", "err");
+  }
+}
+
+async function unstageFiles(repoId: string, args: { paths?: string[]; all?: boolean }) {
+  try {
+    const res = await app.callServerTool({
+      name: "unstage_files",
+      arguments: { repo: repoId, ...args },
+    });
+    const payload = res.structuredContent as { repo?: RepoInfo; details?: RepoDetails; updatedAt?: string } | undefined;
+    applySingleRepoResult(repoId, payload);
+    render();
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Unstage failed", "err");
+  }
+}
+
+async function commitRepo(repoId: string) {
+  if (committingRepos.has(repoId)) return;
+  const message = (commitDrafts.get(repoId) || "").trim();
+  if (!message) return;
+  committingRepos.add(repoId);
+  render();
+  try {
+    const res = await app.callServerTool({
+      name: "commit_repo",
+      arguments: { repo: repoId, message },
+    });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; errorCode?: string | null; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, t().errorByCode(payload?.errorCode, payload?.error || "Commit failed"), "err");
+      return;
+    }
+    commitDrafts.delete(repoId);
+    setFlash(repoId, t().flashCommittedOk, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Commit failed", "err");
+  } finally {
+    committingRepos.delete(repoId);
+    render();
+  }
+}
+
+async function switchBranch(repoId: string, branch: string, create = false) {
+  const trimmed = branch.trim();
+  if (!trimmed) return;
+  try {
+    const res = await app.callServerTool({
+      name: "switch_branch",
+      arguments: { repo: repoId, branch: trimmed, create },
+    });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; errorCode?: string | null; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, t().errorByCode(payload?.errorCode, payload?.error || "Switch failed"), "err");
+      return;
+    }
+    branchMenuRepo = null;
+    branchInputDraft = "";
+    setFlash(repoId, t().flashBranchSwitched(trimmed), "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Switch failed", "err");
+  }
+}
+
+async function handleDiscardFile(repoId: string, filePath: string) {
+  const key = `${repoId}|${filePath}`;
+  if (discardConfirmKey !== key) {
+    if (discardConfirmTimer !== null) window.clearTimeout(discardConfirmTimer);
+    discardConfirmKey = key;
+    discardConfirmTimer = window.setTimeout(() => {
+      discardConfirmTimer = null;
+      if (discardConfirmKey === key) {
+        discardConfirmKey = null;
+        render();
+      }
+    }, 4000);
+    render();
+    return;
+  }
+  if (discardConfirmTimer !== null) {
+    window.clearTimeout(discardConfirmTimer);
+    discardConfirmTimer = null;
+  }
+  discardConfirmKey = null;
+  try {
+    const res = await app.callServerTool({
+      name: "discard_file",
+      arguments: { repo: repoId, path: filePath },
+    });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; errorCode?: string | null; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, t().errorByCode(payload?.errorCode, payload?.error || "Discard failed"), "err");
+      return;
+    }
+    setFlash(repoId, t().flashDiscarded, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Discard failed", "err");
+  }
+}
+
+async function stashPush(repoId: string) {
+  try {
+    const res = await app.callServerTool({ name: "stash_push", arguments: { repo: repoId } });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; errorCode?: string | null; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, t().errorByCode(payload?.errorCode, payload?.error || "Stash failed"), "err");
+      return;
+    }
+    setFlash(repoId, t().flashStashed, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Stash failed", "err");
+  }
+}
+
+async function stashPop(repoId: string, ref: string) {
+  try {
+    const res = await app.callServerTool({ name: "stash_pop", arguments: { repo: repoId, ref } });
+    const payload = res.structuredContent as
+      | { repo?: RepoInfo; details?: RepoDetails; error?: string; updatedAt?: string }
+      | undefined;
+    applySingleRepoResult(repoId, payload);
+    if (res.isError || payload?.error) {
+      setFlash(repoId, payload?.error || "Stash pop failed", "err");
+      return;
+    }
+    setFlash(repoId, t().flashStashPopped, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Stash pop failed", "err");
+  }
+}
+
+async function handleStashDrop(repoId: string, ref: string) {
+  const key = `${repoId}|${ref}`;
+  if (dropStashConfirmKey !== key) {
+    if (dropStashConfirmTimer !== null) window.clearTimeout(dropStashConfirmTimer);
+    dropStashConfirmKey = key;
+    dropStashConfirmTimer = window.setTimeout(() => {
+      dropStashConfirmTimer = null;
+      if (dropStashConfirmKey === key) {
+        dropStashConfirmKey = null;
+        render();
+      }
+    }, 4000);
+    render();
+    return;
+  }
+  if (dropStashConfirmTimer !== null) {
+    window.clearTimeout(dropStashConfirmTimer);
+    dropStashConfirmTimer = null;
+  }
+  dropStashConfirmKey = null;
+  try {
+    const res = await app.callServerTool({ name: "stash_drop", arguments: { repo: repoId, ref } });
+    const payload = res.structuredContent as { repo?: RepoInfo; details?: RepoDetails; updatedAt?: string } | undefined;
+    applySingleRepoResult(repoId, payload);
+    setFlash(repoId, t().flashStashDropped, "ok");
+  } catch (err) {
+    setFlash(repoId, err instanceof Error ? err.message : "Stash drop failed", "err");
+  }
+}
+
 async function fetchRepo(repoId: string) {
   if (fetchingRepos.has(repoId)) return;
   fetchingRepos.add(repoId);
@@ -1821,6 +2242,19 @@ rootEl.addEventListener("click", (event) => {
     action === "toggle-pin" ||
     action === "open-file" ||
     action === "fetch-repo" ||
+    action === "pull-repo" ||
+    action === "stage-file" ||
+    action === "unstage-file" ||
+    action === "stage-all" ||
+    action === "unstage-all" ||
+    action === "discard-file" ||
+    action === "commit-repo" ||
+    action === "stash-push" ||
+    action === "stash-pop" ||
+    action === "stash-drop" ||
+    action === "toggle-branch-menu" ||
+    action === "switch-branch" ||
+    action === "create-branch" ||
     action === "push-repo" ||
     action === "toggle-push-log" ||
     action === "dismiss-push" ||
@@ -1836,6 +2270,25 @@ rootEl.addEventListener("click", (event) => {
   switch (action) {
     case "refresh":
       void refreshAll(false);
+      break;
+    case "fetch-all":
+      void fetchAllRepos();
+      break;
+    case "toggle-search":
+      searchOpen = !searchOpen;
+      if (searchOpen) {
+        justOpenedKey = "search";
+        render();
+        rootEl.querySelector<HTMLInputElement>("#repo-search-input")?.focus();
+      } else {
+        searchQuery = "";
+        render();
+      }
+      break;
+    case "clear-search":
+      searchQuery = "";
+      searchOpen = false;
+      render();
       break;
     case "toggle-auto-refresh":
       void toggleAutoRefresh();
@@ -1931,6 +2384,86 @@ rootEl.addEventListener("click", (event) => {
     case "fetch-repo": {
       const repo = target.dataset.repo;
       if (repo) void fetchRepo(repo);
+      break;
+    }
+    case "pull-repo": {
+      const repo = target.dataset.repo;
+      if (repo) void pullRepo(repo);
+      break;
+    }
+    case "stage-file": {
+      const repo = target.dataset.repo;
+      const p = target.dataset.path;
+      if (repo && p) void stageFiles(repo, { paths: [p] });
+      break;
+    }
+    case "unstage-file": {
+      const repo = target.dataset.repo;
+      const p = target.dataset.path;
+      if (repo && p) void unstageFiles(repo, { paths: [p] });
+      break;
+    }
+    case "stage-all": {
+      const repo = target.dataset.repo;
+      if (repo) void stageFiles(repo, { all: true });
+      break;
+    }
+    case "unstage-all": {
+      const repo = target.dataset.repo;
+      if (repo) void unstageFiles(repo, { all: true });
+      break;
+    }
+    case "commit-repo": {
+      const repo = target.dataset.repo;
+      if (repo) void commitRepo(repo);
+      break;
+    }
+    case "toggle-branch-menu": {
+      const repo = target.dataset.repo;
+      if (repo) {
+        if (branchMenuRepo === repo) {
+          branchMenuRepo = null;
+        } else {
+          branchMenuRepo = repo;
+          branchInputDraft = "";
+          justOpenedKey = `branch:${repo}`;
+        }
+        render();
+      }
+      break;
+    }
+    case "switch-branch": {
+      const repo = target.dataset.repo;
+      const b = target.dataset.branch;
+      if (repo && b) void switchBranch(repo, b, false);
+      break;
+    }
+    case "create-branch": {
+      const repo = target.dataset.repo;
+      if (repo && branchInputDraft.trim()) void switchBranch(repo, branchInputDraft, true);
+      break;
+    }
+    case "discard-file": {
+      const repo = target.dataset.repo;
+      const p = target.dataset.path;
+      if (repo && p) void handleDiscardFile(repo, p);
+      break;
+    }
+    case "stash-push": {
+      const repo = target.dataset.repo;
+      if (repo) void stashPush(repo);
+      break;
+    }
+    case "stash-pop": {
+      const repo = target.dataset.repo;
+      const ref = target.dataset.ref;
+      if (repo && ref) void stashPop(repo, ref);
+      break;
+    }
+    case "stash-drop": {
+      const repo = target.dataset.repo;
+      const ref = target.dataset.ref;
+      if (repo && ref) void handleStashDrop(repo, ref);
       break;
     }
     case "push-repo": {
@@ -2057,12 +2590,73 @@ rootEl.addEventListener("focusout", hideTooltip);
 rootEl.addEventListener("pointerdown", hideTooltip);
 window.addEventListener("scroll", hideTooltip, true);
 
+rootEl.addEventListener("input", (event) => {
+  const el = event.target as HTMLInputElement | null;
+  if (!el) return;
+  if (el.id === "repo-search-input") {
+    searchQuery = el.value;
+    const body = rootEl.querySelector<HTMLElement>(".sidebar-body");
+    if (body) body.innerHTML = renderListContent();
+    return;
+  }
+  if (el.dataset.commitRepo) {
+    const repoId = el.dataset.commitRepo;
+    commitDrafts.set(repoId, el.value);
+    const bar = el.closest(".commit-bar");
+    const btn = bar?.querySelector<HTMLButtonElement>('button[data-action="commit-repo"]');
+    const d = detailsCache.get(repoId);
+    const stagedCount = d ? d.files.filter((f) => f.group === "staged").length : 0;
+    if (btn) btn.disabled = !(stagedCount > 0 && el.value.trim().length > 0 && !committingRepos.has(repoId));
+    return;
+  }
+  if (el.dataset.branchRepo) {
+    branchInputDraft = el.value;
+  }
+});
+
 rootEl.addEventListener("keydown", (event) => {
+  const el = event.target as HTMLElement | null;
+  if (el?.dataset?.commitRepo && event.key === "Enter" && (event.metaKey || event.ctrlKey || !event.shiftKey)) {
+    event.preventDefault();
+    void commitRepo(el.dataset.commitRepo);
+    return;
+  }
+  if (el?.dataset?.branchRepo && event.key === "Enter") {
+    event.preventDefault();
+    if (branchInputDraft.trim()) void switchBranch(el.dataset.branchRepo, branchInputDraft, true);
+    return;
+  }
   if (event.key !== "Enter" && event.key !== " ") return;
-  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-action]");
-  if (!target || target.tagName === "BUTTON" || target.tagName === "TEXTAREA") return;
+  const target = el?.closest<HTMLElement>("[data-action]");
+  if (!target || target.tagName === "BUTTON" || target.tagName === "TEXTAREA" || target.tagName === "INPUT") return;
   event.preventDefault();
   target.click();
+});
+
+document.addEventListener("keydown", (event) => {
+  const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+  const inInput = activeTag === "INPUT" || activeTag === "TEXTAREA";
+  if (event.key === "/" && !inInput && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault();
+    searchOpen = true;
+    justOpenedKey = "search";
+    render();
+    rootEl.querySelector<HTMLInputElement>("#repo-search-input")?.focus();
+  } else if (event.key === "Escape") {
+    let changed = false;
+    if (branchMenuRepo) {
+      branchMenuRepo = null;
+      changed = true;
+    } else if (searchOpen) {
+      searchOpen = false;
+      searchQuery = "";
+      changed = true;
+    } else if (settingsOpen) {
+      settingsOpen = false;
+      changed = true;
+    }
+    if (changed) render();
+  }
 });
 
 wideQuery.addEventListener("change", () => {

@@ -6,9 +6,12 @@ A live, clutter-free Git status dashboard plugin for **Google Antigravity** (sid
 
 - **Signal-first overview:** Grouped into **Pinned**, **Active**, and collapsible **Clean** repositories. Clean repos show a quiet green dot; badges appear only for actionable states (`dirty`, `↑` ahead, `↓` behind, conflicts, rebase/merge, stashes).
 - **Header pulse line & health bar:** Repository-wide summary (`files`, `↑`, `↓`, feature branches, stashes, or live push-gate status) plus a proportional 2.5px status bar across all repos.
-- **Quick filters & hover pin:** `All` / `Active` / `Unpushed` / `Pinned` pills. Hovering a repo row cross-fades the status dot on the left into a pin toggle, keeping badges flush right without layout shift.
+- **Quick filters, search & hover pin:** `All` / `Active` / `Unpushed` / `Pinned` pills plus an expandable quick search (`/` shortcut, `Esc` to close). Hovering a repo row cross-fades the status dot on the left into a pin toggle, keeping badges flush right without layout shift.
+- **Daily Git actions without leaving Antigravity:**
+  - **Stage / unstage & commit:** Per-file `+`/`−`, group-level `Stage all`/`Unstage all`, and a compact commit bar (respects `pre-commit` hooks).
+  - **Sync:** Safe `Pull ↓N` (`git pull --ff-only`), `Fetch`, `Fetch all` (4 concurrent), and push-gate aware async `Push ↑N` (never `--force`, `--no-verify`, or `--tags`) with 2-click confirmation, live log, and one-click **Send to chat** on failure.
+  - **Branches, discard & stashes:** Click the branch chip to switch or create local branches. Discard tracked unstaged changes with 2-click confirmation (untracked files are never deleted). Stash changes, pop, or drop stashes with 2-click confirmation.
 - **Collapsible file & commit diffs:** Changes grouped by `Conflicts`, `Staged`, `Modified`, and `Untracked` with `+`/`−` stats. Click any recent commit to inspect its body, author, file stats, and `-U2` diffs (auto-expanded when ≤ 3 files).
-- **Push-gate aware async push:** Safe `git push` (never `--force`, `--no-verify`, or `--tags`) with 2-click confirmation, background execution that survives closing the pane, live output log, and one-click **Send to chat** on failure.
 - **Live auto-refresh:** Flicker-free 8-second polling (pauses automatically when hidden) with change diffing, scroll preservation, and a persistent **Live / Pause** toggle.
 - **Adaptive layout & Antigravity integration:** Compact accordion in the side pane (`< 720px`) and master-detail split in the global view (`≥ 720px`). Open files in the side pane, attach Git context to your next message, trigger review/commit prompts, or open the repo on GitHub.
 - **Zero-install distribution:** Pre-bundled `mcp/dist/server.mjs` and `mcp/dist/app.html` — no `npm install` required for users.

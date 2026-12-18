@@ -264,6 +264,28 @@ const html = `<!doctype html>
     }
 
     .refresh-btn.is-spinning svg { animation: spin 0.8s linear infinite; }
+    .icon-btn.is-busy-pulse { animation: livePulse 1.1s ease-in-out infinite; }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .search-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 5px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--pp-border);
+      background: var(--pp-bg-sub);
+      color: var(--pp-fg);
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .search-input:focus { outline: none; border-color: var(--pp-info-fg); }
+    .search-clear-btn { width: 24px; height: 24px; flex: 0 0 auto; }
 
     .head-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 
@@ -488,6 +510,99 @@ const html = `<!doctype html>
 
     .branch.branch-feature { background: var(--pp-info-bg); color: var(--pp-info-fg); }
 
+    .branch-btn {
+      cursor: pointer;
+      border: 1px solid transparent;
+      max-width: 220px;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .branch-btn:hover {
+      border-color: var(--pp-border);
+      background: var(--pp-bg-sub);
+      color: var(--pp-fg);
+    }
+
+    .inline-branch-head {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .branch-menu {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      background: var(--pp-bg-sub);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-width: 320px;
+    }
+
+    .branch-menu-title {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--pp-fg-soft);
+      padding: 0 4px;
+    }
+
+    .branch-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .branch-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      text-align: left;
+      font-size: 11.5px;
+      color: var(--pp-fg-muted);
+    }
+
+    .branch-item code {
+      font-family: var(--pp-mono);
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .branch-item:hover { background: var(--pp-bg-hover); color: var(--pp-fg); }
+    .branch-item.is-current { background: var(--pp-info-bg); color: var(--pp-info-fg); font-weight: 600; }
+    .branch-check { font-size: 11px; flex: 0 0 auto; }
+
+    .branch-create {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding-top: 4px;
+      border-top: 1px solid var(--pp-border-soft);
+    }
+
+    .branch-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 4px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--pp-border);
+      background: var(--pp-bg);
+      color: var(--pp-fg);
+      font-family: var(--pp-mono);
+      font-size: 11px;
+    }
+
+    .branch-input:focus { outline: none; border-color: var(--pp-info-fg); }
+
     .repo-right { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 
     .sig {
@@ -615,6 +730,34 @@ const html = `<!doctype html>
 
     .act-btn-push svg { color: var(--pp-info-fg); }
 
+    .act-btn-pull {
+      border-color: color-mix(in srgb, var(--pp-warn-fg) 35%, var(--pp-border));
+      background: var(--pp-warn-bg);
+      color: var(--pp-warn-fg);
+    }
+
+    .act-btn-pull svg { color: var(--pp-warn-fg); }
+
+    .commit-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .commit-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--pp-border);
+      background: var(--pp-bg-sub);
+      color: var(--pp-fg);
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .commit-input:focus { outline: none; border-color: var(--pp-info-fg); }
+
     .act-btn-confirm {
       border-color: color-mix(in srgb, var(--pp-warn-fg) 45%, var(--pp-border));
       background: var(--pp-warn-bg);
@@ -674,6 +817,12 @@ const html = `<!doctype html>
     }
 
     .push-mini-btn:hover { background: var(--pp-bg-hover); color: var(--pp-fg); }
+
+    .push-mini-btn.is-info {
+      border-color: color-mix(in srgb, var(--pp-info-fg) 38%, var(--pp-border));
+      background: var(--pp-info-bg);
+      color: var(--pp-info-fg);
+    }
 
     .push-mini-btn.is-accent {
       border-color: color-mix(in srgb, var(--pp-err-fg) 38%, var(--pp-border));
@@ -820,6 +969,27 @@ const html = `<!doctype html>
 
     .detail-section { display: flex; flex-direction: column; gap: 5px; }
 
+    .section-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-action {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--pp-fg-muted);
+      padding: 1px 6px;
+      border-radius: 5px;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .section-action:hover {
+      background: var(--pp-bg-hover);
+      color: var(--pp-fg);
+    }
+
     .section-head {
       display: flex;
       align-items: center;
@@ -904,9 +1074,32 @@ const html = `<!doctype html>
     .stat-del { color: var(--pp-err-fg); }
     .stat-bin, .stat-new { color: var(--pp-fg-soft); }
 
-    .file-open-btn { width: 22px; height: 22px; opacity: 0; transition: opacity 0.12s ease; }
-    .file-open-btn svg { width: 12px; height: 12px; }
-    .file-row:hover .file-open-btn, .file-item.is-open .file-open-btn { opacity: 1; }
+    .file-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex: 0 0 auto;
+    }
+
+    .file-act-btn, .file-open-btn { width: 22px; height: 22px; opacity: 0; transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease; }
+    .file-act-btn svg, .file-open-btn svg { width: 12px; height: 12px; }
+    .file-row:hover .file-act-btn,
+    .file-row:hover .file-open-btn,
+    .file-item.is-open .file-open-btn,
+    .stash-row:hover .file-act-btn,
+    .file-act-btn.file-act-danger { opacity: 1; }
+
+    .file-act-btn.file-act-danger {
+      background: var(--pp-err-bg);
+      color: var(--pp-err-fg);
+    }
+
+    .stash-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex: 0 0 auto;
+    }
 
     .diff-box {
       max-height: 280px;

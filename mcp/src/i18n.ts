@@ -148,6 +148,47 @@ export interface Strings {
   gitStateLabel: (state: "rebase" | "merge" | "cherry-pick" | "revert" | null) => string;
   errorByCode: (code: string | null | undefined, fallback: string) => string;
   pulsePushRunning: (gate: boolean, names: string) => string;
+  pullBtn: (behind: number) => string;
+  pullingBtn: string;
+  pullTip: string;
+  pullDirtyTip: string;
+  flashPulledOk: string;
+  fetchAllTip: string;
+  fetchAllBusyTip: string;
+  flashFetchAllOk: (ok: number, failed: number) => string;
+  searchTip: string;
+  searchPlaceholder: string;
+  searchClearTip: string;
+  emptyNoMatches: string;
+  stageBtnTip: string;
+  unstageBtnTip: string;
+  stageAllBtn: string;
+  unstageAllBtn: string;
+  stageAllTip: string;
+  unstageAllTip: string;
+  commitPlaceholder: string;
+  commitActionBtn: (stagedCount: number) => string;
+  committingBtn: string;
+  commitActionTip: string;
+  commitNeedStagedTip: string;
+  flashCommittedOk: string;
+  branchSwitchTip: string;
+  localBranchesLabel: string;
+  newBranchPlaceholder: string;
+  createBranchBtn: string;
+  flashBranchSwitched: (branch: string) => string;
+  discardTip: string;
+  discardConfirmTip: string;
+  flashDiscarded: string;
+  stashBtn: string;
+  stashTip: string;
+  stashPopBtn: string;
+  stashPopTip: string;
+  stashDropTip: string;
+  stashDropConfirmTip: string;
+  flashStashed: string;
+  flashStashPopped: string;
+  flashStashDropped: string;
 }
 
 const en: Strings = {
@@ -300,15 +341,64 @@ const en: Strings = {
   },
   errorByCode: (code, fallback) => {
     switch (code) {
-      case "err_git_state": return "Cannot push during an active merge/rebase.";
+      case "err_git_state": return "Cannot run this action during an active merge/rebase.";
       case "err_no_upstream": return "No upstream branch configured.";
       case "err_behind": return "Branch is behind remote — pull or rebase first.";
       case "err_nothing_to_push": return "No local commits to push.";
       case "err_push_timeout": return "Push timed out after 15 minutes.";
+      case "err_dirty_pull": return "Commit or stash local changes before pulling.";
+      case "err_pull_failed": return fallback || "Fast-forward pull failed.";
+      case "err_empty_commit_msg": return "Commit message cannot be empty.";
+      case "err_nothing_staged": return "Stage at least one file before committing.";
+      case "err_commit_failed": return fallback || "Commit failed.";
+      case "err_invalid_branch": return "Invalid branch name.";
+      case "err_untracked_discard": return "Only tracked files can be discarded.";
       default: return fallback;
     }
   },
   pulsePushRunning: (gate, names) => `${gate ? "Push gate running" : "Pushing"}: ${names}…`,
+  pullBtn: (b) => `Pull ↓${b}`,
+  pullingBtn: "Pulling…",
+  pullTip: "Fast-forward pull (git pull --ff-only)",
+  pullDirtyTip: "Commit or stash tracked changes before pulling",
+  flashPulledOk: "Pulled (ff-only)",
+  fetchAllTip: "Fetch all repositories (git fetch --prune)",
+  fetchAllBusyTip: "Fetching all repositories…",
+  flashFetchAllOk: (ok, failed) =>
+    failed > 0 ? `Fetched ${ok} (${failed} failed)` : `Fetched ${ok} repos`,
+  searchTip: "Search repositories (/)",
+  searchPlaceholder: "Search repos or branches…",
+  searchClearTip: "Clear and close search (Esc)",
+  emptyNoMatches: "No matching repositories.",
+  stageBtnTip: "Stage file",
+  unstageBtnTip: "Unstage file",
+  stageAllBtn: "Stage all",
+  unstageAllBtn: "Unstage all",
+  stageAllTip: "Stage all changes in this repository",
+  unstageAllTip: "Unstage all staged changes",
+  commitPlaceholder: "Commit message… (Enter to commit)",
+  commitActionBtn: (n) => (n > 0 ? `Commit (${n})` : "Commit"),
+  committingBtn: "Committing…",
+  commitActionTip: "Commit staged changes (runs pre-commit hooks)",
+  commitNeedStagedTip: "Stage at least one file first",
+  flashCommittedOk: "Committed",
+  branchSwitchTip: "Switch or create local branch",
+  localBranchesLabel: "Local branches",
+  newBranchPlaceholder: "New branch…",
+  createBranchBtn: "Create",
+  flashBranchSwitched: (b) => `Switched to ${b}`,
+  discardTip: "Discard unstaged changes",
+  discardConfirmTip: "Click again to discard changes in this file",
+  flashDiscarded: "Changes discarded",
+  stashBtn: "Stash",
+  stashTip: "Stash all changes including untracked files",
+  stashPopBtn: "Pop",
+  stashPopTip: "Apply and remove this stash",
+  stashDropTip: "Drop this stash",
+  stashDropConfirmTip: "Click again to permanently drop this stash",
+  flashStashed: "Changes stashed",
+  flashStashPopped: "Stash applied",
+  flashStashDropped: "Stash dropped",
 };
 
 const de: Strings = {
@@ -461,15 +551,64 @@ const de: Strings = {
   },
   errorByCode: (code, fallback) => {
     switch (code) {
-      case "err_git_state": return "Push nicht möglich während Merge/Rebase aktiv ist.";
+      case "err_git_state": return "Während Merge/Rebase nicht möglich.";
       case "err_no_upstream": return "Kein Upstream-Branch konfiguriert.";
       case "err_behind": return "Branch liegt hinter origin zurück – erst pullen/rebasen.";
       case "err_nothing_to_push": return "Keine lokalen Commits zum Pushen vorhanden.";
       case "err_push_timeout": return "Push-Timeout (15 Min.) überschritten.";
+      case "err_dirty_pull": return "Änderungen vor dem Pull erst committen oder stashen.";
+      case "err_pull_failed": return fallback || "Fast-Forward-Pull fehlgeschlagen.";
+      case "err_empty_commit_msg": return "Commit-Nachricht darf nicht leer sein.";
+      case "err_nothing_staged": return "Erst mindestens eine Datei stagen.";
+      case "err_commit_failed": return fallback || "Commit fehlgeschlagen.";
+      case "err_invalid_branch": return "Ungültiger Branch-Name.";
+      case "err_untracked_discard": return "Nur getrackte Dateien können verworfen werden.";
       default: return fallback;
     }
   },
   pulsePushRunning: (gate, names) => `${gate ? "Push-Gate läuft" : "Push läuft"}: ${names}…`,
+  pullBtn: (b) => `Pull ↓${b}`,
+  pullingBtn: "Pull läuft…",
+  pullTip: "Fast-Forward-Pull ausführen (git pull --ff-only)",
+  pullDirtyTip: "Lokale Änderungen erst committen oder stashen",
+  flashPulledOk: "Gepullt (ff-only)",
+  fetchAllTip: "Alle Repositories fetchen (git fetch --prune)",
+  fetchAllBusyTip: "Alle Repositories werden gefetcht…",
+  flashFetchAllOk: (ok, failed) =>
+    failed > 0 ? `${ok} gefetcht (${failed} fehlgeschl.)` : `${ok} Repos gefetcht`,
+  searchTip: "Repositories suchen (/)",
+  searchPlaceholder: "Repo oder Branch suchen…",
+  searchClearTip: "Suche leeren und schließen (Esc)",
+  emptyNoMatches: "Keine passenden Repositories.",
+  stageBtnTip: "Datei stagen",
+  unstageBtnTip: "Datei aus Staging entfernen",
+  stageAllBtn: "Alle stagen",
+  unstageAllBtn: "Alle raus",
+  stageAllTip: "Alle Änderungen in diesem Repository stagen",
+  unstageAllTip: "Alle gestagten Änderungen zurücknehmen",
+  commitPlaceholder: "Commit-Nachricht… (Enter)",
+  commitActionBtn: (n) => (n > 0 ? `Commit (${n})` : "Commit"),
+  committingBtn: "Committet…",
+  commitActionTip: "Gestagte Änderungen committen (inkl. Hooks)",
+  commitNeedStagedTip: "Erst mindestens eine Datei stagen",
+  flashCommittedOk: "Committed",
+  branchSwitchTip: "Lokalen Branch wechseln oder anlegen",
+  localBranchesLabel: "Lokale Branches",
+  newBranchPlaceholder: "Neuer Branch…",
+  createBranchBtn: "Anlegen",
+  flashBranchSwitched: (b) => `Branch: ${b}`,
+  discardTip: "Ungestagte Änderungen verwerfen",
+  discardConfirmTip: "Nochmal klicken zum Verwerfen dieser Datei",
+  flashDiscarded: "Änderungen verworfen",
+  stashBtn: "Stash",
+  stashTip: "Alle Änderungen inkl. Untracked in einen Stash legen",
+  stashPopBtn: "Pop",
+  stashPopTip: "Stash anwenden und entfernen",
+  stashDropTip: "Stash löschen",
+  stashDropConfirmTip: "Nochmal klicken zum dauerhaften Löschen",
+  flashStashed: "Änderungen gestasht",
+  flashStashPopped: "Stash angewendet",
+  flashStashDropped: "Stash gelöscht",
 };
 
 const ja: Strings = {
@@ -622,15 +761,64 @@ const ja: Strings = {
   },
   errorByCode: (code, fallback) => {
     switch (code) {
-      case "err_git_state": return "マージ/リベース中はプッシュできません。";
+      case "err_git_state": return "マージ/リベース中は実行できません。";
       case "err_no_upstream": return "上流ブランチが設定されていません。";
       case "err_behind": return "リモートより遅れています。先にプル/リベースしてください。";
       case "err_nothing_to_push": return "プッシュするローカルコミットがありません。";
       case "err_push_timeout": return "プッシュが15分でタイムアウトしました。";
+      case "err_dirty_pull": return "プルする前に変更をコミットまたはスタッシュしてください。";
+      case "err_pull_failed": return fallback || "Fast-Forwardプルに失敗しました。";
+      case "err_empty_commit_msg": return "コミットメッセージを入力してください。";
+      case "err_nothing_staged": return "先にファイルを1つ以上ステージしてください。";
+      case "err_commit_failed": return fallback || "コミットに失敗しました。";
+      case "err_invalid_branch": return "無効なブランチ名です。";
+      case "err_untracked_discard": return "追跡済みファイルのみ破棄できます。";
       default: return fallback;
     }
   },
   pulsePushRunning: (gate, names) => `${gate ? "Pushゲート実行中" : "プッシュ中"}: ${names}…`,
+  pullBtn: (b) => `プル ↓${b}`,
+  pullingBtn: "プル中…",
+  pullTip: "Fast-Forwardプルを実行（git pull --ff-only）",
+  pullDirtyTip: "先に変更をコミットまたはスタッシュしてください",
+  flashPulledOk: "プル完了 (ff-only)",
+  fetchAllTip: "全リポジトリをフェッチ（git fetch --prune）",
+  fetchAllBusyTip: "全リポジトリをフェッチ中…",
+  flashFetchAllOk: (ok, failed) =>
+    failed > 0 ? `${ok}件取得 (${failed}件失敗)` : `${ok}件をフェッチしました`,
+  searchTip: "リポジトリを検索 (/)",
+  searchPlaceholder: "リポジトリ・ブランチを検索…",
+  searchClearTip: "検索をクリアして閉じる (Esc)",
+  emptyNoMatches: "一致するリポジトリがありません。",
+  stageBtnTip: "ステージする",
+  unstageBtnTip: "ステージ解除",
+  stageAllBtn: "すべて追加",
+  unstageAllBtn: "すべて解除",
+  stageAllTip: "このリポジトリの変更をすべてステージ",
+  unstageAllTip: "ステージ済みの変更をすべて解除",
+  commitPlaceholder: "コミットメッセージ… (Enter)",
+  commitActionBtn: (n) => (n > 0 ? `コミット (${n})` : "コミット"),
+  committingBtn: "コミット中…",
+  commitActionTip: "ステージ済みの変更をコミット（フック実行あり）",
+  commitNeedStagedTip: "先にファイルを1つ以上ステージしてください",
+  flashCommittedOk: "コミット完了",
+  branchSwitchTip: "ローカルブランチの切替・作成",
+  localBranchesLabel: "ローカルブランチ",
+  newBranchPlaceholder: "新規ブランチ…",
+  createBranchBtn: "作成",
+  flashBranchSwitched: (b) => `切替: ${b}`,
+  discardTip: "未ステージの変更を破棄",
+  discardConfirmTip: "もう一度クリックして変更を破棄",
+  flashDiscarded: "変更を破棄しました",
+  stashBtn: "スタッシュ",
+  stashTip: "未追跡ファイルを含めてスタッシュに保存",
+  stashPopBtn: "Pop",
+  stashPopTip: "スタッシュを適用して削除",
+  stashDropTip: "スタッシュを削除",
+  stashDropConfirmTip: "もう一度クリックして完全に削除",
+  flashStashed: "スタッシュに保存しました",
+  flashStashPopped: "スタッシュを適用しました",
+  flashStashDropped: "スタッシュを削除しました",
 };
 
 export const translations: Record<Lang, Strings> = { en, de, ja };

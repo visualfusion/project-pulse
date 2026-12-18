@@ -238,6 +238,57 @@ function isValidCommitHash(hash) {
   return typeof hash === "string" && /^[0-9a-f]{4,40}$/i.test(hash.trim());
 }
 
+function isSafeRelativePath(cwd, relPath) {
+  if (typeof relPath !== "string" || !relPath.trim() || relPath.includes("\0")) return false;
+  const root = path.resolve(cwd);
+  const resolved = path.resolve(root, relPath);
+  return resolved.startsWith(root + path.sep);
+}
+
+function isValidBranchName(name) {
+  if (typeof name !== "string") return false;
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  if (/[\s~^:?*\[\\\0]/.test(trimmed)) return false;
+  if (trimmed.includes("..") || trimmed.includes("@{")) return false;
+  if (
+    trimmed.startsWith("-") ||
+    trimmed.startsWith("/") ||
+    trimmed.endsWith("/") ||
+    trimmed.endsWith(".lock") ||
+    trimmed.endsWith(".")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isValidStashRef(ref) {
+  return typeof ref === "string" && /^stash@\{\d+\}$/.test(ref.trim());
+}
+
+async function refreshSingleRepo(repoEntry, prefs) {
+  const [summary, details] = await Promise.all([
+    collectRepoSummary(repoEntry, new Set(prefs.pinned)),
+    collectRepoDetails(repoEntry.id),
+  ]);
+  return { repo: summary, details, updatedAt: new Date().toISOString() };
+}
+
+async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = nextIdx++;
+      if (i >= items.length) break;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 function buildGitEnv() {
   if (process.platform === "win32") {
     return { ...process.env, GIT_TERMINAL_PROMPT: "0" };
@@ -773,6 +824,7 @@ async function collectRepoDetails(repoId) {
     stashRaw,
     remoteRaw,
     hasPushGate,
+    branchesRaw,
   ] = await Promise.all([
     git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "unknown"),
     git(cwd, ["status", "--porcelain=v1", "-z"]).catch(() => ""),
@@ -786,6 +838,7 @@ async function collectRepoDetails(repoId) {
     git(cwd, ["stash", "list", "--pretty=format:%gd%x1f%gs%x1f%ct"]).catch(() => ""),
     git(cwd, ["remote", "get-url", "origin"]).catch(() => ""),
     detectPrePushHook(cwd),
+    git(cwd, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).catch(() => ""),
   ]);
 
   let branch = branchRaw.trim() || "unknown";
@@ -904,11 +957,18 @@ async function collectRepoDetails(repoId) {
       };
     });
 
+  const branches = branchesRaw
+    .split("\n")
+    .map((b) => b.trim())
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+
   return {
     id: repoEntry.id,
     name: repoEntry.name,
     repoPath: cwd,
     branch,
+    branches,
     ahead,
     behind,
     gitState: detectGitState(cwd),
@@ -1149,6 +1209,139 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
       _meta: { ui: { visibility: ["app"] } },
     },
+    {
+      name: "pull_repo",
+      title: "Pull repository",
+      description: "Runs git pull --ff-only on a clean repository.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "stage_files",
+      title: "Stage files",
+      description: "Stages one or more files, or all changes.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          paths: { type: "array", items: { type: "string" } },
+          all: { type: "boolean" },
+        },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "unstage_files",
+      title: "Unstage files",
+      description: "Unstages one or more files, or all staged changes.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          paths: { type: "array", items: { type: "string" } },
+          all: { type: "boolean" },
+        },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "commit_repo",
+      title: "Commit staged changes",
+      description: "Commits currently staged changes with a message (runs hooks).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          message: { type: "string" },
+        },
+        required: ["repo", "message"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "switch_branch",
+      title: "Switch branch",
+      description: "Switches to a local branch or creates a new one.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          branch: { type: "string" },
+          create: { type: "boolean" },
+        },
+        required: ["repo", "branch"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "discard_file",
+      title: "Discard tracked file changes",
+      description: "Discards unstaged modifications in a tracked file.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          path: { type: "string" },
+        },
+        required: ["repo", "path"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "stash_push",
+      title: "Stash changes",
+      description: "Saves current changes (including untracked files) to a new stash.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          message: { type: "string" },
+        },
+        required: ["repo"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "stash_pop",
+      title: "Pop stash",
+      description: "Applies and removes the specified stash entry.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          ref: { type: "string" },
+        },
+        required: ["repo", "ref"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "stash_drop",
+      title: "Drop stash",
+      description: "Removes the specified stash entry.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          ref: { type: "string" },
+        },
+        required: ["repo", "ref"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "fetch_all_repos",
+      title: "Fetch all repositories",
+      description: "Runs git fetch --prune across all discovered repositories.",
+      inputSchema: { type: "object", properties: {} },
+      _meta: { ui: { visibility: ["app"] } },
+    },
   ],
 }));
 
@@ -1289,6 +1482,301 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     return {
       content: [{ type: "text", text: "Push banner dismissed." }],
       structuredContent: { pushJobs: serializePushJobs() },
+    };
+  }
+
+  if (name === "pull_repo") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Invalid repository." }],
+        structuredContent: { errorCode: "err_invalid_repo", error: "Invalid repository." },
+      };
+    }
+    if (detectGitState(repoEntry.repoPath)) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Cannot pull during an active merge/rebase." }],
+        structuredContent: { errorCode: "err_git_state", error: "Cannot pull during an active merge/rebase." },
+      };
+    }
+    const trackedDirty = (
+      await git(repoEntry.repoPath, ["status", "--porcelain=v1", "--untracked-files=no"]).catch(() => "")
+    ).trim();
+    if (trackedDirty) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Working tree has local changes — commit or stash before pulling." }],
+        structuredContent: { errorCode: "err_dirty_pull", error: "Working tree has local changes — commit or stash before pulling." },
+      };
+    }
+    try {
+      await git(repoEntry.repoPath, ["pull", "--ff-only"], { timeout: 20000 });
+    } catch (err) {
+      const msg = err?.stderr?.trim() || err?.message || "Pull failed";
+      const fresh = await refreshSingleRepo(repoEntry, prefs);
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg }],
+        structuredContent: { errorCode: "err_pull_failed", error: msg, ...fresh },
+      };
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: pulled (ff-only).` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "stage_files") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    if (args?.all === true) {
+      await git(repoEntry.repoPath, ["add", "-A"]);
+    } else {
+      const paths = Array.isArray(args?.paths) ? args.paths : [];
+      if (paths.length === 0) throw new Error("No paths provided.");
+      for (const p of paths) {
+        if (!isSafeRelativePath(repoEntry.repoPath, p)) {
+          throw new Error(`Invalid file path: ${p}`);
+        }
+      }
+      await git(repoEntry.repoPath, ["add", "--", ...paths]);
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: staged.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "unstage_files") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    let hasHead = true;
+    try {
+      await git(repoEntry.repoPath, ["rev-parse", "--verify", "HEAD"]);
+    } catch {
+      hasHead = false;
+    }
+    if (args?.all === true) {
+      if (hasHead) {
+        await git(repoEntry.repoPath, ["reset", "HEAD", "--"]);
+      } else {
+        await git(repoEntry.repoPath, ["rm", "--cached", "-r", "--ignore-unmatch", "."]);
+      }
+    } else {
+      const paths = Array.isArray(args?.paths) ? args.paths : [];
+      if (paths.length === 0) throw new Error("No paths provided.");
+      for (const p of paths) {
+        if (!isSafeRelativePath(repoEntry.repoPath, p)) {
+          throw new Error(`Invalid file path: ${p}`);
+        }
+      }
+      if (hasHead) {
+        await git(repoEntry.repoPath, ["reset", "HEAD", "--", ...paths]);
+      } else {
+        await git(repoEntry.repoPath, ["rm", "--cached", "--", ...paths]);
+      }
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: unstaged.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "commit_repo") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    const message = typeof args?.message === "string" ? args.message.trim() : "";
+    if (!message) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Commit message cannot be empty." }],
+        structuredContent: { errorCode: "err_empty_commit_msg", error: "Commit message cannot be empty." },
+      };
+    }
+    const stagedList = (
+      await git(repoEntry.repoPath, ["diff", "--cached", "--name-only"]).catch(() => "")
+    ).trim();
+    if (!stagedList) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "No staged changes to commit." }],
+        structuredContent: { errorCode: "err_nothing_staged", error: "No staged changes to commit." },
+      };
+    }
+    try {
+      await git(repoEntry.repoPath, ["commit", "-m", message], { timeout: 30000 });
+    } catch (err) {
+      const msg = err?.stderr?.trim() || err?.stdout?.trim() || err?.message || "Commit failed";
+      const fresh = await refreshSingleRepo(repoEntry, prefs);
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg }],
+        structuredContent: { errorCode: "err_commit_failed", error: msg, ...fresh },
+      };
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: committed.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "switch_branch") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    const branch = typeof args?.branch === "string" ? args.branch.trim() : "";
+    if (!isValidBranchName(branch)) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Invalid branch name." }],
+        structuredContent: { errorCode: "err_invalid_branch", error: "Invalid branch name." },
+      };
+    }
+    if (detectGitState(repoEntry.repoPath)) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Cannot switch branches during an active merge/rebase." }],
+        structuredContent: { errorCode: "err_git_state", error: "Cannot switch branches during an active merge/rebase." },
+      };
+    }
+    try {
+      const switchArgs = args?.create === true ? ["switch", "-c", branch] : ["switch", branch];
+      await git(repoEntry.repoPath, switchArgs, { timeout: 15000 });
+    } catch (err) {
+      const msg = err?.stderr?.trim() || err?.message || "Branch switch failed";
+      const fresh = await refreshSingleRepo(repoEntry, prefs);
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg }],
+        structuredContent: { error: msg, ...fresh },
+      };
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: switched to ${branch}.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "discard_file") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    const filePath = args?.path;
+    if (!isSafeRelativePath(repoEntry.repoPath, filePath)) {
+      throw new Error(`Invalid file path: ${filePath}`);
+    }
+    try {
+      await git(repoEntry.repoPath, ["ls-files", "--error-unmatch", "--", filePath]);
+    } catch {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Only tracked files can be discarded." }],
+        structuredContent: { errorCode: "err_untracked_discard", error: "Only tracked files can be discarded." },
+      };
+    }
+    await git(repoEntry.repoPath, ["checkout", "--", filePath]);
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: discarded ${filePath}.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "stash_push") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    if (detectGitState(repoEntry.repoPath)) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Cannot stash during an active merge/rebase." }],
+        structuredContent: { errorCode: "err_git_state", error: "Cannot stash during an active merge/rebase." },
+      };
+    }
+    const message = typeof args?.message === "string" ? args.message.trim() : "";
+    const stashArgs = ["stash", "push", "--include-untracked"];
+    if (message) stashArgs.push("-m", message);
+    await git(repoEntry.repoPath, stashArgs, { timeout: 15000 });
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: changes stashed.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "stash_pop") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    const ref = typeof args?.ref === "string" ? args.ref.trim() : "";
+    if (!isValidStashRef(ref)) throw new Error(`Invalid stash ref: ${ref}`);
+    try {
+      await git(repoEntry.repoPath, ["stash", "pop", ref], { timeout: 15000 });
+    } catch (err) {
+      const msg = err?.stderr?.trim() || err?.stdout?.trim() || err?.message || "Stash pop failed";
+      const fresh = await refreshSingleRepo(repoEntry, prefs);
+      return {
+        isError: true,
+        content: [{ type: "text", text: msg }],
+        structuredContent: { error: msg, ...fresh },
+      };
+    }
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: popped ${ref}.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "stash_drop") {
+    const prefs = readPrefs();
+    const repoEntry = resolveRepo(args?.repo, prefs);
+    if (!repoEntry) throw new Error(`Invalid repository: ${args?.repo}`);
+    const ref = typeof args?.ref === "string" ? args.ref.trim() : "";
+    if (!isValidStashRef(ref)) throw new Error(`Invalid stash ref: ${ref}`);
+    await git(repoEntry.repoPath, ["stash", "drop", ref], { timeout: 15000 });
+    const fresh = await refreshSingleRepo(repoEntry, prefs);
+    return {
+      content: [{ type: "text", text: `${repoEntry.name}: dropped ${ref}.` }],
+      structuredContent: fresh,
+    };
+  }
+
+  if (name === "fetch_all_repos") {
+    const prefs = readPrefs();
+    const { repos: discovered } = discoverRepos(prefs);
+    let fetchedCount = 0;
+    let failedCount = 0;
+    await mapWithConcurrency(discovered, 4, async (entry) => {
+      try {
+        await git(entry.repoPath, ["fetch", "--prune"], { timeout: 15000 });
+        fetchedCount++;
+      } catch {
+        failedCount++;
+      }
+    });
+    const snapshot = await collectReposSnapshot(prefs);
+    return {
+      content: [{ type: "text", text: `Fetched ${fetchedCount} repositories (${failedCount} failed).` }],
+      structuredContent: {
+        ...snapshot,
+        prefs,
+        pushJobs: serializePushJobs(),
+        fetchedCount,
+        failedCount,
+        updatedAt: new Date().toISOString(),
+      },
     };
   }
 
