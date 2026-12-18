@@ -6,6 +6,8 @@
 
 A local Git status and quick-action plugin for [Google Antigravity](https://antigravity.google). It runs in the side pane or as a full-page view in the sidebar, with UI localization in English, German, and Japanese.
 
+![Project Pulse showing pinned, active, and clean repositories alongside an expanded commit diff in Antigravity](assets/screenshot.png)
+
 ## What it does
 
 Project Pulse scans one or more local folders for Git repositories and separates repos that need attention (uncommitted changes, unpushed commits, conflicts, or active rebase/merge states) from clean ones. A summary line and thin status bar under the header track open files, ahead/behind counts, feature branches, and stashes across all repositories at once.
