@@ -194,6 +194,35 @@ let lastReposSignature = "";
 let statusFlash: StatusFlash | null = null;
 let flashTimer: number | null = null;
 
+const recentlyChangedRepos = new Map<string, number>();
+const prevRepoMap = new Map<string, string>();
+let justOpenedKey: string | null = null;
+let justPinnedRepo: string | null = null;
+let animateListFilter = true;
+let prevHealthCounts: [number, number, number, number] | null = null;
+
+function markRepoChanged(repoId: string) {
+  recentlyChangedRepos.set(repoId, Date.now() + 1300);
+}
+
+function isRepoJustChanged(repoId: string): boolean {
+  const until = recentlyChangedRepos.get(repoId);
+  if (!until) return false;
+  if (Date.now() > until) {
+    recentlyChangedRepos.delete(repoId);
+    return false;
+  }
+  return true;
+}
+
+function triggerHeartbeat() {
+  const el = rootEl.querySelector<SVGElement>(".brand-pulse");
+  if (!el || !prefs.autoRefresh) return;
+  el.classList.remove("is-beating");
+  void el.getBoundingClientRect();
+  el.classList.add("is-beating");
+}
+
 let canMessage = false;
 let canContext = false;
 let canOpenLinks = false;
@@ -223,6 +252,9 @@ const SVG = {
   stash: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8z"/><path d="M2.5 4.5l1.5-2h8l1.5 2"/><path d="M6.2 8h3.6"/></svg>`,
   chevronRight: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>`,
   chevronDown: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>`,
+  pulseTrack: `<path class="bp-track" d="M1 8h4l1.8-5 2.4 9.5 2-6L13 8h8"/>`,
+  pulseBeam: `<path class="bp-beam" d="M1 8h4l1.8-5 2.4 9.5 2-6L13 8h8"/>`,
+  checkDraw: `<svg class="push-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3 3.1 6.6-6.8"/></svg>`,
 };
 
 function applyTheme(ctx: ReturnType<App["getHostContext"]>) {
@@ -385,7 +417,7 @@ function renderFileRow(repoId: string, file: FileChange): string {
 
   const diffHtml =
     isOpen && hasDiff
-      ? `<div class="diff-box">${formatDiffHtml(file.diff || "")}${
+      ? `<div class="diff-box ${justOpenedKey === `diff:${diffKey}` ? "anim-reveal" : ""}">${formatDiffHtml(file.diff || "")}${
           file.diffTruncated
             ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((file.totalDiffLines || 0) - 80))}</div>`
             : ""
@@ -473,7 +505,7 @@ function renderCommitItem(repoId: string, c: CommitInfo): string {
                     </div>
                     ${
                       fOpen && hasDiff
-                        ? `<div class="diff-box">${formatDiffHtml(f.diff || "")}${
+                        ? `<div class="diff-box ${justOpenedKey === `cfile:${fKey}` ? "anim-reveal" : ""}">${formatDiffHtml(f.diff || "")}${
                             f.diffTruncated
                               ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((f.totalDiffLines || 0) - 80))}</div>`
                               : ""
@@ -490,7 +522,7 @@ function renderCommitItem(repoId: string, c: CommitInfo): string {
             }</div>`;
 
       bodyHtml = `
-        <div class="commit-detail">
+        <div class="commit-detail ${justOpenedKey === `commit:${key}` ? "anim-reveal" : ""}">
           <div class="commit-detail-head">
             <div class="commit-detail-subject">${escapeHtml(cd.subject)}</div>
             <div class="commit-detail-meta">
@@ -563,13 +595,18 @@ function renderPushBanner(repoId: string): string {
 
   const logHtml =
     isLogOpen && job.lines.length > 0
-      ? `<pre class="push-log">${escapeHtml(job.lines.join("\n"))}</pre>`
+      ? `<pre class="push-log ${justOpenedKey === `pushlog:${repoId}` ? "anim-reveal" : ""}">${escapeHtml(job.lines.join("\n"))}</pre>`
       : "";
+
+  const indicatorHtml =
+    job.status === "success"
+      ? SVG.checkDraw
+      : `<span class="push-status-dot" aria-hidden="true"></span>`;
 
   return `
     <div class="push-banner ${statusClass}">
       <div class="push-banner-head">
-        <span class="push-status-dot" aria-hidden="true"></span>
+        ${indicatorHtml}
         <div class="push-banner-text">
           <div class="push-banner-title">${escapeHtml(title)}</div>
           ${previewLine ? `<div class="push-last-line" title="${escapeHtml(previewLine)}">${escapeHtml(previewLine)}</div>` : ""}
@@ -674,7 +711,7 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
           <div class="pane-title-row">
             <h2 class="pane-title">${escapeHtml(d.name)}</h2>
             <code class="branch ${isDefaultBranch(d.branch) ? "" : "branch-feature"}">${escapeHtml(d.branch)}</code>
-            <button class="icon-btn pin-btn ${repoSummary?.pinned ? "is-pinned" : ""}" type="button" data-action="toggle-pin" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(
+            <button class="icon-btn pin-btn ${repoSummary?.pinned ? "is-pinned" : ""} ${justPinnedRepo === repoId ? "is-just-pinned" : ""}" type="button" data-action="toggle-pin" data-repo="${escapeHtml(repoId)}" data-tip="${escapeHtml(
               repoSummary?.pinned ? s.unpinTip : s.pinTip
             )}" aria-label="${escapeHtml(repoSummary?.pinned ? s.unpinTip : s.pinTip)}">${
               repoSummary?.pinned ? SVG.pinFilled : SVG.pin
@@ -736,7 +773,7 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
       : "";
 
   return `
-    <div class="details details-${mode}">
+    <div class="details details-${mode} ${mode === "inline" && justOpenedKey === `repo:${repoId}` ? "anim-reveal" : ""}">
       ${headerHtml}
       <div class="action-bar">
         <div class="action-buttons">${actionBtns.join("")}</div>
@@ -754,11 +791,12 @@ function renderDetailsContent(repoId: string, mode: "inline" | "pane"): string {
   `;
 }
 
-function renderRepoRow(repo: RepoInfo, variant: "active" | "clean"): string {
+function renderRepoRow(repo: RepoInfo, variant: "active" | "clean", staggerIndex = 0): string {
   const s = t();
   const isWide = wideQuery.matches;
   const isExpanded = !isWide && expanded.has(repo.id);
   const isSelected = isWide && selectedRepo === repo.id;
+  const isChanged = isRepoJustChanged(repo.id);
   const relTime = formatRelativeTime(repo.lastCommitTimestamp, currentLang);
 
   const signals: string[] = [];
@@ -799,11 +837,15 @@ function renderRepoRow(repo: RepoInfo, variant: "active" | "clean"): string {
           : "dot-clean";
 
   return `
-    <div class="repo-entry ${isExpanded ? "is-open" : ""} ${isSelected ? "is-selected" : ""}">
+    <div class="repo-entry ${isExpanded ? "is-open" : ""} ${isSelected ? "is-selected" : ""} ${
+      isChanged ? "is-just-changed" : ""
+    } ${animateListFilter ? "anim-stagger" : ""}"${
+      animateListFilter ? ` style="--stagger-i:${staggerIndex}"` : ""
+    }>
       <div class="repo-row repo-${variant}" data-action="select-repo" data-repo="${escapeHtml(repo.id)}" role="button" tabindex="0">
         <div class="repo-lead">
           <span class="dot ${dotClass}" aria-hidden="true"></span>
-          <button class="icon-btn pin-btn ${repo.pinned ? "is-pinned" : ""}" type="button" data-action="toggle-pin" data-repo="${escapeHtml(repo.id)}" data-tip="${escapeHtml(
+          <button class="icon-btn pin-btn ${repo.pinned ? "is-pinned" : ""} ${justPinnedRepo === repo.id ? "is-just-pinned" : ""}" type="button" data-action="toggle-pin" data-repo="${escapeHtml(repo.id)}" data-tip="${escapeHtml(
             repo.pinned ? s.unpinTip : s.pinTip
           )}" aria-label="${escapeHtml(repo.pinned ? s.unpinTip : s.pinTip)}">${
             repo.pinned ? SVG.pinFilled : SVG.pin
@@ -830,7 +872,8 @@ function renderGroup(
   items: RepoInfo[],
   variant: "active" | "clean",
   collapsible = false,
-  collapsed = false
+  collapsed = false,
+  staggerOffset = 0
 ): string {
   const s = t();
   if (items.length === 0) return "";
@@ -854,7 +897,7 @@ function renderGroup(
         collapsed
           ? ""
           : `<div class="group-list">${items
-              .map((r) => renderRepoRow(r, isRepoActive(r) ? "active" : variant))
+              .map((r, i) => renderRepoRow(r, isRepoActive(r) ? "active" : variant, staggerOffset + i))
               .join("")}</div>`
       }
     </section>
@@ -937,34 +980,37 @@ function renderPulseSummary(): string {
   return `<div class="pulse-line">${parts.join(`<span class="ps-sep">·</span>`)}</div>`;
 }
 
-function renderHealthBar(): string {
-  const s = t();
-  if (repos.length === 0) return `<div class="health-bar"></div>`;
+function computeHealthCounts(): [number, number, number, number] {
   let danger = 0;
   let dirty = 0;
   let sync = 0;
   let clean = 0;
-
   for (const r of repos) {
     if (r.conflictCount > 0 || r.gitState !== null) danger++;
     else if (r.dirtyCount > 0) dirty++;
     else if (r.ahead > 0 || r.behind > 0) sync++;
     else clean++;
   }
+  return [danger, dirty, sync, clean];
+}
+
+function renderHealthBar(): string {
+  const s = t();
+  const nextCounts = computeHealthCounts();
+  const [danger, dirty, sync, clean] = nextCounts;
+  const startCounts = prevHealthCounts ?? nextCounts;
+  const [sDanger, sDirty, sSync, sClean] = startCounts;
 
   const tipParts: string[] = [];
   if (danger > 0) tipParts.push(s.healthDanger(danger));
   if (dirty > 0) tipParts.push(s.healthDirty(dirty));
   if (sync > 0) tipParts.push(s.healthSync(sync));
   if (clean > 0) tipParts.push(s.healthClean(clean));
+  const tip = tipParts.join(" · ");
 
-  const segs: string[] = [];
-  if (danger > 0) segs.push(`<span class="hb-danger" style="flex:${danger} 0 0"></span>`);
-  if (dirty > 0) segs.push(`<span class="hb-dirty" style="flex:${dirty} 0 0"></span>`);
-  if (sync > 0) segs.push(`<span class="hb-sync" style="flex:${sync} 0 0"></span>`);
-  if (clean > 0) segs.push(`<span class="hb-clean" style="flex:${clean} 0 0"></span>`);
-
-  return `<div class="health-bar" data-tip="${escapeHtml(tipParts.join(" · "))}" aria-label="${escapeHtml(tipParts.join(" · "))}">${segs.join("")}</div>`;
+  return `<div class="health-bar"${
+    tip ? ` data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"` : ""
+  }><span class="hb-seg hb-danger" data-target-flex="${danger}" style="flex:${sDanger} 0 0"></span><span class="hb-seg hb-dirty" data-target-flex="${dirty}" style="flex:${sDirty} 0 0"></span><span class="hb-seg hb-sync" data-target-flex="${sync}" style="flex:${sSync} 0 0"></span><span class="hb-seg hb-clean" data-target-flex="${clean}" style="flex:${sClean} 0 0"></span></div>`;
 }
 
 function renderSettingsPanel(): string {
@@ -979,7 +1025,7 @@ function renderSettingsPanel(): string {
   const currentValue = prefs.projectDirs.join("\n");
   const placeholder = activeDirs.length > 0 ? activeDirs.join("\n") : s.foldersPlaceholder;
   return `
-    <div class="settings-panel">
+    <div class="settings-panel ${justOpenedKey === "settings" ? "anim-reveal" : ""}">
       <div class="settings-row">
         <span class="settings-label">${escapeHtml(s.languageLabel)}</span>
         <div class="lang-pills">
@@ -1061,16 +1107,31 @@ function render() {
               )
         }</div>`
       : [
-          renderGroup(s.groupPinned, pinned, "clean"),
-          renderGroup(s.groupActive, active, "active"),
-          renderGroup(s.groupClean, clean, "clean", true, prefs.cleanCollapsed && filter === "all"),
+          renderGroup(s.groupPinned, pinned, "clean", false, false, 0),
+          renderGroup(s.groupActive, active, "active", false, false, pinned.length),
+          renderGroup(
+            s.groupClean,
+            clean,
+            "clean",
+            true,
+            prefs.cleanCollapsed && filter === "all",
+            pinned.length + active.length
+          ),
         ].join("");
+
+  const hasRunningPush = [...pushJobs.values()].some((j) => j.status === "running");
+  const pulseClasses = `brand-pulse${hasRunningPush ? " is-pushing" : ""}${
+    !prefs.autoRefresh ? " is-paused" : ""
+  }`;
 
   const headerHtml = `
     <header class="sidebar-head">
       <div class="title-row">
         <div class="title-block">
-          <h1>Project Pulse</h1>
+          <div class="brand-title">
+            <h1>Project Pulse</h1>
+            <svg class="${pulseClasses}" viewBox="0 0 22 14" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG.pulseTrack}${SVG.pulseBeam}</svg>
+          </div>
           ${renderPulseSummary()}
         </div>
         <div class="head-actions">
@@ -1121,6 +1182,27 @@ function render() {
   if (nextSidebar && sidebarScroll > 0) nextSidebar.scrollTop = sidebarScroll;
   const nextDetail = rootEl.querySelector<HTMLElement>(".detail-pane");
   if (nextDetail && detailScroll > 0) nextDetail.scrollTop = detailScroll;
+
+  const nextHealth = computeHealthCounts();
+  if (
+    prevHealthCounts &&
+    (prevHealthCounts[0] !== nextHealth[0] ||
+      prevHealthCounts[1] !== nextHealth[1] ||
+      prevHealthCounts[2] !== nextHealth[2] ||
+      prevHealthCounts[3] !== nextHealth[3])
+  ) {
+    window.requestAnimationFrame(() => {
+      rootEl.querySelectorAll<HTMLElement>(".hb-seg").forEach((seg) => {
+        const targetFlex = seg.dataset.targetFlex || "0";
+        seg.style.flex = `${targetFlex} 0 0`;
+      });
+    });
+  }
+  prevHealthCounts = nextHealth;
+
+  justOpenedKey = null;
+  justPinnedRepo = null;
+  animateListFilter = false;
 }
 
 function ensureSelection() {
@@ -1174,6 +1256,7 @@ async function toggleCommit(repoId: string, hash: string) {
     return;
   }
   openCommits.add(key);
+  justOpenedKey = `commit:${key}`;
   if (!commitDiffCache.has(key)) {
     await loadCommitDiff(repoId, hash);
   } else {
@@ -1235,6 +1318,17 @@ async function refreshAll(silent = false) {
     if (payload && Array.isArray(payload.repos)) {
       const nextSig = JSON.stringify(payload.repos);
       if (nextSig !== lastReposSignature) {
+        const hadPrev = prevRepoMap.size > 0;
+        const nextMap = new Map<string, string>();
+        for (const r of payload.repos) {
+          const rSig = JSON.stringify(r);
+          nextMap.set(r.id, rSig);
+          if (hadPrev && prevRepoMap.get(r.id) !== rSig) {
+            markRepoChanged(r.id);
+          }
+        }
+        prevRepoMap.clear();
+        for (const [k, v] of nextMap.entries()) prevRepoMap.set(k, v);
         repos = payload.repos;
         lastReposSignature = nextSig;
         changed = true;
@@ -1283,6 +1377,7 @@ async function refreshAll(silent = false) {
         const prev = detailsCache.get(id);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(details)) {
           detailsCache.set(id, details);
+          if (prev) markRepoChanged(id);
           changed = true;
         }
       }
@@ -1301,6 +1396,7 @@ async function refreshAll(silent = false) {
     } else {
       updateTimestampLabel();
     }
+    triggerHeartbeat();
   } catch {
     // Keep existing state visible
   } finally {
@@ -1311,8 +1407,15 @@ async function refreshAll(silent = false) {
 function applyPayload(payload?: Payload, shouldRender = true) {
   if (!payload) return;
   if (Array.isArray(payload.repos)) {
+    if (repos.length === 0 && payload.repos.length > 0) {
+      animateListFilter = true;
+    }
     repos = payload.repos;
     lastReposSignature = JSON.stringify(repos);
+    prevRepoMap.clear();
+    for (const r of repos) {
+      prevRepoMap.set(r.id, JSON.stringify(r));
+    }
   }
   if (Array.isArray(payload.activeDirs)) activeDirs = payload.activeDirs;
   if (typeof payload.usingAutoDirs === "boolean") usingAutoDirs = payload.usingAutoDirs;
@@ -1350,6 +1453,7 @@ async function togglePin(repoId: string) {
       prefs = payload.prefs;
       const pinSet = new Set(prefs.pinned);
       repos = repos.map((r) => ({ ...r, pinned: pinSet.has(r.id) }));
+      justPinnedRepo = repoId;
       render();
     }
   } catch {
@@ -1446,6 +1550,7 @@ function syncPushJobs(nextMap: Record<string, PushJob>, triggerRefreshOnDone = t
     const prev = pushJobs.get(repoId);
     if (prev?.status === "running" && job.status !== "running") {
       finishedAny = true;
+      markRepoChanged(repoId);
       if (job.status === "failed") openPushLogs.add(repoId);
     }
     pushJobs.set(repoId, job);
@@ -1702,6 +1807,7 @@ async function handleSelectRepo(repoId: string) {
     return;
   }
   expanded.add(repoId);
+  justOpenedKey = `repo:${repoId}`;
   if (!detailsCache.has(repoId)) await loadDetails(repoId);
   else render();
 }
@@ -1736,10 +1842,12 @@ rootEl.addEventListener("click", (event) => {
       break;
     case "toggle-settings":
       settingsOpen = !settingsOpen;
+      if (settingsOpen) justOpenedKey = "settings";
       render();
       break;
     case "open-settings":
       settingsOpen = true;
+      justOpenedKey = "settings";
       render();
       break;
     case "set-locale": {
@@ -1764,6 +1872,7 @@ rootEl.addEventListener("click", (event) => {
     case "set-filter": {
       const f = target.dataset.filter as FilterMode | undefined;
       if (f === "all" || f === "active" || f === "unpushed" || f === "pinned") {
+        if (filter !== f) animateListFilter = true;
         filter = f;
         ensureSelection();
         render();
@@ -1787,7 +1896,10 @@ rootEl.addEventListener("click", (event) => {
       const key = target.dataset.diffKey;
       if (key) {
         if (openDiffs.has(key)) openDiffs.delete(key);
-        else openDiffs.add(key);
+        else {
+          openDiffs.add(key);
+          justOpenedKey = `diff:${key}`;
+        }
         render();
       }
       break;
@@ -1802,7 +1914,10 @@ rootEl.addEventListener("click", (event) => {
       const key = target.dataset.cfileKey;
       if (key) {
         if (openCommitFiles.has(key)) openCommitFiles.delete(key);
-        else openCommitFiles.add(key);
+        else {
+          openCommitFiles.add(key);
+          justOpenedKey = `cfile:${key}`;
+        }
         render();
       }
       break;
@@ -1827,7 +1942,10 @@ rootEl.addEventListener("click", (event) => {
       const repo = target.dataset.repo;
       if (repo) {
         if (openPushLogs.has(repo)) openPushLogs.delete(repo);
-        else openPushLogs.add(repo);
+        else {
+          openPushLogs.add(repo);
+          justOpenedKey = `pushlog:${repo}`;
+        }
         render();
       }
       break;

@@ -127,6 +127,59 @@ const html = `<!doctype html>
 
     h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 
+    .brand-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .brand-pulse {
+      width: 22px;
+      height: 14px;
+      flex: 0 0 auto;
+    }
+
+    .brand-pulse .bp-track {
+      stroke: var(--pp-fg-soft);
+      stroke-width: 1.35;
+      opacity: 0.35;
+    }
+
+    .brand-pulse .bp-beam {
+      stroke: #0d9488;
+      stroke-width: 1.8;
+      stroke-dasharray: 12 42;
+      stroke-dashoffset: 12;
+      opacity: 0;
+    }
+
+    :root[data-theme="dark"] .brand-pulse .bp-beam {
+      stroke: #2dd4bf;
+    }
+
+    .brand-pulse.is-beating .bp-beam {
+      opacity: 1;
+      animation: pulseSweep 0.85s cubic-bezier(0.32, 0.04, 0.25, 1) forwards;
+    }
+
+    .brand-pulse.is-pushing .bp-beam {
+      stroke: var(--pp-info-fg);
+      opacity: 1;
+      animation: pulseSweep 1.3s linear infinite;
+    }
+
+    .brand-pulse.is-paused {
+      opacity: 0.45;
+    }
+
+    @keyframes pulseSweep {
+      0% { stroke-dashoffset: 12; opacity: 0.2; }
+      18% { opacity: 1; }
+      82% { opacity: 1; }
+      100% { stroke-dashoffset: -42; opacity: 0; }
+    }
+
     .pulse-line {
       display: flex;
       align-items: center;
@@ -179,9 +232,14 @@ const html = `<!doctype html>
       margin: 1px -14px 0;
       height: 2.5px;
       display: flex;
-      gap: 1px;
+      gap: 0;
       background: var(--pp-border-soft);
       overflow: hidden;
+    }
+
+    .hb-seg {
+      min-width: 0;
+      transition: flex-grow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .hb-danger { background: #ef4444; }
@@ -641,7 +699,122 @@ const html = `<!doctype html>
       word-break: break-word;
     }
 
-    .flash { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px; }
+    .push-banner.is-running .push-banner-head {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .push-banner.is-running .push-banner-head::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        105deg,
+        transparent 30%,
+        color-mix(in srgb, var(--pp-info-fg) 14%, transparent) 50%,
+        transparent 70%
+      );
+      transform: translateX(-100%);
+      animation: pushShimmer 2.2s ease-in-out infinite;
+    }
+
+    .push-check {
+      width: 14px;
+      height: 14px;
+      color: var(--pp-ok-fg);
+      flex: 0 0 auto;
+    }
+
+    .push-check path {
+      stroke-dasharray: 22;
+      stroke-dashoffset: 0;
+      animation: checkDraw 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes pushShimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    @keyframes checkDraw {
+      from { stroke-dashoffset: 22; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .flash {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      animation: flashIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes flashIn {
+      from { opacity: 0; transform: translateY(-2px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .repo-entry.is-just-changed > .repo-row {
+      animation: rowGlow 1.15s ease-out;
+    }
+
+    .repo-entry.is-just-changed .sig {
+      animation: pillPop 0.24s cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+
+    @keyframes rowGlow {
+      0% { background: color-mix(in srgb, #0d9488 18%, transparent); }
+      100% { background: transparent; }
+    }
+
+    @keyframes pillPop {
+      0% { transform: scale(0.84); opacity: 0.7; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .anim-reveal {
+      animation: revealIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes revealIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .anim-stagger {
+      animation: staggerIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation-delay: calc(min(var(--stagger-i, 0), 8) * 14ms);
+    }
+
+    @keyframes staggerIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .pin-btn.is-just-pinned {
+      animation: pinPop 0.26s cubic-bezier(0.22, 1.45, 0.36, 1);
+    }
+
+    @keyframes pinPop {
+      0% { transform: scale(0.72) rotate(-14deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    .act-btn:active:not(:disabled),
+    .pill:active:not(:disabled),
+    .icon-btn:active:not(:disabled),
+    .live-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
     .flash-ok { background: var(--pp-ok-bg); color: var(--pp-ok-fg); }
     .flash-err { background: var(--pp-err-bg); color: var(--pp-err-fg); }
 
