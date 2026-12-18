@@ -814,11 +814,10 @@ function renderRepoRow(repo: RepoInfo, variant: "active" | "clean"): string {
             <span class="repo-name">${escapeHtml(repo.name)}</span>
             <code class="branch ${isDefaultBranch(repo.branch) ? "" : "branch-feature"}">${escapeHtml(repo.branch)}</code>
           </div>
-          ${variant === "active" && relTime ? `<div class="repo-line2">${escapeHtml(relTime)}</div>` : ""}
+          <div class="repo-line2">${relTime ? escapeHtml(relTime) : "&nbsp;"}</div>
         </div>
         <div class="repo-right">
           ${signals.join("")}
-          ${variant === "clean" && relTime ? `<span class="time-muted repo-time">${escapeHtml(relTime)}</span>` : ""}
         </div>
       </div>
       ${isExpanded ? `<div class="narrow-only">${renderDetailsContent(repo.id, "inline")}</div>` : ""}

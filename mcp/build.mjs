@@ -368,7 +368,6 @@ const html = `<!doctype html>
       transition: background 0.1s ease;
     }
 
-    .repo-row.repo-clean { padding: 6.5px 10px; }
     .repo-row:hover { background: var(--pp-bg-hover); }
     .repo-entry.is-selected > .repo-row { background: var(--pp-info-bg); }
     .repo-entry.is-open > .repo-row { background: var(--pp-bg-hover); }
@@ -407,8 +406,6 @@ const html = `<!doctype html>
       overflow: hidden;
       text-overflow: ellipsis;
     }
-
-    .repo-row.repo-clean .repo-name { font-weight: 500; }
 
     .repo-line2 {
       font-size: 11px;
@@ -462,8 +459,6 @@ const html = `<!doctype html>
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
-
-    .repo-time { margin-right: 0; }
 
     .pin-btn {
       width: 20px;
