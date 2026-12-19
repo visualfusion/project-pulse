@@ -18252,7 +18252,7 @@ async function collectFileContent(args) {
   };
 }
 var server = new Server(
-  { name: "project-pulse", version: "1.2.0" },
+  { name: "project-pulse", version: "1.2.1" },
   { capabilities: { tools: {}, resources: {} } }
 );
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({

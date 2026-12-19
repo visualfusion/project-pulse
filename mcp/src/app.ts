@@ -200,7 +200,7 @@ interface StatusFlash {
   kind: "ok" | "err";
 }
 
-const app = new App({ name: "Project Pulse", version: "1.2.0" }, {});
+const app = new App({ name: "Project Pulse", version: "1.2.1" }, {});
 
 const rootEl = document.getElementById("app") as HTMLDivElement;
 const tooltipEl = document.getElementById("tooltip") as HTMLDivElement;

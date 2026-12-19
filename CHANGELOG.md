@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
+### Fixed
+- Hardened file path validation with realpath checks to block symlink escapes outside the repository and reject `"."` paths.
+- Read staged files in the in-plugin file viewer from the Git index (`:<path>`) so the File tab stays consistent with the staged Diff tab even when the working tree has additional edits.
+- Prevented repeated reveal animations and preserved text selection inside the narrow file viewer during background auto-refresh.
+- Bounded repository snapshot concurrency (`6` concurrent repos) and capped the in-memory image diff cache at `16` entries (LRU).
+
+### Changed
+- Added strict TypeScript typechecking (`tsc --noEmit`) to local scripts and GitHub Actions CI.
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
