@@ -49,8 +49,10 @@ interface FileChange {
   group: FileGroup;
   code: string;
   path: string;
+  origPath?: string | null;
   displayPath: string;
   isDirectory: boolean;
+  isImage?: boolean;
   fileUri: string | null;
   additions: number;
   deletions: number;
@@ -58,6 +60,21 @@ interface FileChange {
   diff?: string;
   diffTruncated?: boolean;
   totalDiffLines?: number;
+}
+
+interface ImageSide {
+  dataUri: string | null;
+  bytes: number;
+  tooLarge: boolean;
+}
+
+interface ImageDiffData {
+  repo: string;
+  path: string;
+  mime: string;
+  isSvg: boolean;
+  before: ImageSide | null;
+  after: ImageSide | null;
 }
 
 interface CommitInfo {
@@ -69,6 +86,8 @@ interface CommitInfo {
 
 interface CommitDiffFile {
   path: string;
+  origPath?: string | null;
+  isImage?: boolean;
   additions: number;
   deletions: number;
   binary: boolean;
@@ -179,6 +198,13 @@ const openCommits = new Set<string>();
 const openCommitFiles = new Set<string>();
 const commitDiffCache = new Map<string, CommitDiff>();
 const loadingCommits = new Set<string>();
+const imageDiffCache = new Map<string, ImageDiffData>();
+const loadingImageDiffs = new Set<string>();
+const imageDiffErrors = new Map<string, string>();
+let imageCompareMode: "side" | "swipe" = "side";
+const imageSwipePos = new Map<string, number>();
+const svgViewMode = new Map<string, "preview" | "code">();
+const imageDims = new Map<string, { w: number; h: number }>();
 const detailsCache = new Map<string, RepoDetails>();
 const loadingRepos = new Set<string>();
 const fetchingRepos = new Set<string>();
@@ -421,20 +447,227 @@ function formatDiffHtml(diff: string): string {
     .join("");
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatSizeDelta(beforeBytes: number, afterBytes: number): string {
+  if (beforeBytes <= 0) return "";
+  const pct = Math.round(((afterBytes - beforeBytes) / beforeBytes) * 100);
+  if (pct === 0) return "0%";
+  return pct > 0 ? `+${pct}%` : `−${Math.abs(pct)}%`;
+}
+
+function formatDimText(key: string): string {
+  const d = imageDims.get(key);
+  return d ? `${d.w}×${d.h}` : "";
+}
+
+function invalidateWorkingImageDiffs(repoId: string, details: RepoDetails) {
+  const prefix = `wt|${repoId}|`;
+  for (const k of [...imageDiffCache.keys()]) {
+    if (k.startsWith(prefix)) imageDiffCache.delete(k);
+  }
+  for (const k of [...imageDiffErrors.keys()]) {
+    if (k.startsWith(prefix)) imageDiffErrors.delete(k);
+  }
+  for (const k of [...imageDims.keys()]) {
+    if (k.startsWith(prefix)) imageDims.delete(k);
+  }
+  for (const file of details.files) {
+    if (!file.isImage) continue;
+    const diffKey = `${repoId}|${file.group}|${file.path}`;
+    if (openDiffs.has(diffKey)) {
+      const cacheKey = `wt|${diffKey}`;
+      void loadImageDiff(cacheKey, {
+        repo: repoId,
+        path: file.path,
+        origPath: file.origPath || undefined,
+        group: file.group,
+      });
+    }
+  }
+}
+
+async function loadImageDiff(
+  cacheKey: string,
+  params: { repo: string; path: string; origPath?: string; group?: FileGroup; hash?: string }
+) {
+  if (loadingImageDiffs.has(cacheKey)) return;
+  loadingImageDiffs.add(cacheKey);
+  imageDiffErrors.delete(cacheKey);
+  render();
+  try {
+    const res = await app.callServerTool({
+      name: "image_diff",
+      arguments: params,
+    });
+    const payload = res.structuredContent as { imageDiff?: ImageDiffData } | undefined;
+    if (payload?.imageDiff) {
+      imageDiffCache.set(cacheKey, payload.imageDiff);
+    } else {
+      imageDiffErrors.set(cacheKey, t().imageDiffFailed);
+    }
+  } catch {
+    imageDiffErrors.set(cacheKey, t().imageDiffFailed);
+  } finally {
+    loadingImageDiffs.delete(cacheKey);
+    render();
+  }
+}
+
+function renderImageCard(
+  label: string,
+  sideClass: "is-before" | "is-after",
+  side: ImageSide | null,
+  dimKey: string
+): string {
+  const s = t();
+  if (!side) return "";
+  const dims = formatDimText(dimKey);
+  const metaParts: string[] = [];
+  if (dims) metaParts.push(`<span data-dim-out="${escapeHtml(dimKey)}">${escapeHtml(dims)}</span>`);
+  else metaParts.push(`<span data-dim-out="${escapeHtml(dimKey)}"></span>`);
+  metaParts.push(`<span>${escapeHtml(formatBytes(side.bytes))}</span>`);
+  const body = side.tooLarge
+    ? `<div class="img-too-large">${escapeHtml(s.imageTooLarge("2 MB"))} (${escapeHtml(formatBytes(side.bytes))})</div>`
+    : side.dataUri
+      ? `<div class="img-stage"><img class="img-preview" data-dim-key="${escapeHtml(dimKey)}" src="${escapeHtml(side.dataUri)}" alt="${escapeHtml(label)}" /></div>`
+      : "";
+  return `
+    <div class="img-card ${sideClass}">
+      <div class="img-card-head">
+        <span class="img-card-label">${escapeHtml(label)}</span>
+        <span class="img-card-meta">${metaParts.join("")}</span>
+      </div>
+      ${body}
+    </div>
+  `;
+}
+
+function renderImageDiffBox(
+  cacheKey: string,
+  textDiffHtml: string,
+  hasTextDiff: boolean,
+  animClass: string
+): string {
+  const s = t();
+  const data = imageDiffCache.get(cacheKey);
+  const isLoading = loadingImageDiffs.has(cacheKey);
+  const err = imageDiffErrors.get(cacheKey);
+
+  if (isLoading && !data) {
+    return `<div class="img-diff-box ${animClass}"><div class="muted pad-sm">${escapeHtml(s.loadingImageDiff)}</div></div>`;
+  }
+  if (!data) {
+    if (err) {
+      return `<div class="img-diff-box ${animClass}"><div class="muted pad-sm">${escapeHtml(err)}</div>${hasTextDiff ? textDiffHtml : ""}</div>`;
+    }
+    return hasTextDiff ? textDiffHtml : "";
+  }
+
+  const hasBothImages = Boolean(data.before?.dataUri && data.after?.dataUri);
+  const isSvgWithCode = data.isSvg && hasTextDiff;
+  const svgMode = isSvgWithCode ? svgViewMode.get(cacheKey) || "preview" : "preview";
+  const effectiveMode: "side" | "swipe" = hasBothImages ? imageCompareMode : "side";
+
+  const metaItems: string[] = [];
+  if (data.before && data.after) {
+    const delta = formatSizeDelta(data.before.bytes, data.after.bytes);
+    const deltaClass = data.after.bytes > data.before.bytes ? "stat-del" : data.after.bytes < data.before.bytes ? "stat-add" : "ps-muted";
+    metaItems.push(
+      `<span>${escapeHtml(formatBytes(data.before.bytes))} → ${escapeHtml(formatBytes(data.after.bytes))}</span>${
+        delta ? ` <span class="${deltaClass}">(${escapeHtml(delta)})</span>` : ""
+      }`
+    );
+  } else if (data.after) {
+    metaItems.push(`<span>${escapeHtml(formatBytes(data.after.bytes))}</span>`);
+  } else if (data.before) {
+    metaItems.push(`<span>${escapeHtml(formatBytes(data.before.bytes))}</span>`);
+  }
+
+  const controls: string[] = [];
+  if (hasBothImages && svgMode === "preview") {
+    controls.push(`
+      <div class="img-seg" role="group">
+        <button class="img-seg-btn ${effectiveMode === "side" ? "is-active" : ""}" type="button" data-action="set-img-mode" data-mode="side">${escapeHtml(s.imageModeSide)}</button>
+        <button class="img-seg-btn ${effectiveMode === "swipe" ? "is-active" : ""}" type="button" data-action="set-img-mode" data-mode="swipe">${escapeHtml(s.imageModeSwipe)}</button>
+      </div>
+    `);
+  }
+  if (isSvgWithCode) {
+    controls.push(`
+      <div class="img-seg" role="group">
+        <button class="img-seg-btn ${svgMode === "preview" ? "is-active" : ""}" type="button" data-action="set-svg-mode" data-img-key="${escapeHtml(cacheKey)}" data-svg-mode="preview">${escapeHtml(s.imageModePreview)}</button>
+        <button class="img-seg-btn ${svgMode === "code" ? "is-active" : ""}" type="button" data-action="set-svg-mode" data-img-key="${escapeHtml(cacheKey)}" data-svg-mode="code">${escapeHtml(s.imageModeCode)}</button>
+      </div>
+    `);
+  }
+
+  const barHtml = `
+    <div class="img-diff-bar">
+      <div class="img-diff-meta">${metaItems.join("")}</div>
+      <div class="img-diff-controls">${controls.join("")}</div>
+    </div>
+  `;
+
+  if (svgMode === "code" && hasTextDiff) {
+    return `<div class="img-diff-box ${animClass}">${barHtml}</div>${textDiffHtml}`;
+  }
+
+  let bodyHtml = "";
+  if (effectiveMode === "swipe" && hasBothImages && data.before?.dataUri && data.after?.dataUri) {
+    const pos = imageSwipePos.get(cacheKey) ?? 50;
+    const beforeDim = formatDimText(`${cacheKey}:before`);
+    const afterDim = formatDimText(`${cacheKey}:after`);
+    bodyHtml = `
+      <div class="img-swipe-wrap">
+        <div class="img-swipe-stage" style="--pos: ${pos}%">
+          <img class="img-swipe-after" data-dim-key="${escapeHtml(cacheKey)}:after" src="${escapeHtml(data.after.dataUri)}" alt="${escapeHtml(s.imageAfter)}" />
+          <img class="img-swipe-before" data-dim-key="${escapeHtml(cacheKey)}:before" src="${escapeHtml(data.before.dataUri)}" alt="${escapeHtml(s.imageBefore)}" />
+          <div class="img-swipe-divider"><span class="img-swipe-handle">↔</span></div>
+          <span class="img-swipe-tag img-swipe-tag-before">${escapeHtml(s.imageBefore)}<span data-dim-out="${escapeHtml(cacheKey)}:before">${beforeDim ? ` ${escapeHtml(beforeDim)}` : ""}</span></span>
+          <span class="img-swipe-tag img-swipe-tag-after">${escapeHtml(s.imageAfter)}<span data-dim-out="${escapeHtml(cacheKey)}:after">${afterDim ? ` ${escapeHtml(afterDim)}` : ""}</span></span>
+          <input class="img-swipe-range" type="range" min="0" max="100" value="${pos}" data-swipe-key="${escapeHtml(cacheKey)}" aria-label="${escapeHtml(s.imageSliderAria)}" />
+        </div>
+      </div>
+    `;
+  } else {
+    const hasOneSide = Boolean(data.before) !== Boolean(data.after);
+    const beforeLabel = !data.after ? s.imageDeleted : s.imageBefore;
+    const afterLabel = !data.before ? s.imageAdded : s.imageAfter;
+    bodyHtml = `
+      <div class="img-side-grid ${hasOneSide ? "is-single" : ""}">
+        ${renderImageCard(beforeLabel, "is-before", data.before, `${cacheKey}:before`)}
+        ${renderImageCard(afterLabel, "is-after", data.after, `${cacheKey}:after`)}
+      </div>
+    `;
+  }
+
+  return `<div class="img-diff-box ${animClass}">${barHtml}${bodyHtml}</div>`;
+}
+
 function renderFileRow(repoId: string, file: FileChange): string {
   const s = t();
   const diffKey = `${repoId}|${file.group}|${file.path}`;
+  const imgKey = `wt|${diffKey}`;
   const hasDiff = Boolean(file.diff && file.diff.trim());
+  const canExpand = hasDiff || Boolean(file.isImage);
   const isOpen = openDiffs.has(diffKey);
   const { dir, base } = splitPath(file.displayPath);
 
-  const statsHtml = file.binary
-    ? `<span class="stat-bin">${escapeHtml(s.binaryShort)}</span>`
-    : file.group === "untracked"
-      ? `<span class="stat-new">${escapeHtml(s.newShort)}</span>`
-      : `${file.additions > 0 ? `<span class="stat-add">+${file.additions}</span>` : ""}${
-          file.deletions > 0 ? `<span class="stat-del">−${file.deletions}</span>` : ""
-        }`;
+  const statsHtml =
+    file.isImage && (file.binary || file.group === "untracked")
+      ? `<span class="stat-img">${escapeHtml(s.imageShort)}</span>`
+      : file.binary
+        ? `<span class="stat-bin">${escapeHtml(s.binaryShort)}</span>`
+        : file.group === "untracked"
+          ? `<span class="stat-new">${escapeHtml(s.newShort)}</span>`
+          : `${file.additions > 0 ? `<span class="stat-add">+${file.additions}</span>` : ""}${
+              file.deletions > 0 ? `<span class="stat-del">−${file.deletions}</span>` : ""
+            }`;
 
   const openBtn = file.fileUri
     ? `<button class="icon-btn file-open-btn" type="button" data-tip="${escapeHtml(s.openFileTip)}" aria-label="${escapeHtml(s.openFileTip)}" data-action="open-file" data-repo="${escapeHtml(repoId)}" data-uri="${escapeHtml(file.fileUri)}">${SVG.openFile}</button>`
@@ -462,21 +695,28 @@ function renderFileRow(repoId: string, file: FileChange): string {
     );
   }
 
-  const diffHtml =
-    isOpen && hasDiff
-      ? `<div class="diff-box ${justOpenedKey === `diff:${diffKey}` ? "anim-reveal" : ""}">${formatDiffHtml(file.diff || "")}${
-          file.diffTruncated
-            ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((file.totalDiffLines || 0) - 80))}</div>`
-            : ""
-        }</div>`
-      : "";
+  const animClass = justOpenedKey === `diff:${diffKey}` ? "anim-reveal" : "";
+  const textDiffHtml = hasDiff
+    ? `<div class="diff-box ${file.isImage ? "" : animClass}">${formatDiffHtml(file.diff || "")}${
+        file.diffTruncated
+          ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((file.totalDiffLines || 0) - 80))}</div>`
+          : ""
+      }</div>`
+    : "";
+  const diffHtml = isOpen
+    ? file.isImage
+      ? renderImageDiffBox(imgKey, textDiffHtml, hasDiff, animClass)
+      : textDiffHtml
+    : "";
 
   return `
     <div class="file-item ${isOpen ? "is-open" : ""}">
-      <div class="file-row ${hasDiff ? "is-clickable" : ""}" ${
-        hasDiff ? `data-action="toggle-diff" data-diff-key="${escapeHtml(diffKey)}" role="button" tabindex="0"` : ""
+      <div class="file-row ${canExpand ? "is-clickable" : ""}" ${
+        canExpand
+          ? `data-action="toggle-diff" data-diff-key="${escapeHtml(diffKey)}" data-repo="${escapeHtml(repoId)}" data-group="${escapeHtml(file.group)}" data-path="${escapeHtml(file.path)}" data-orig-path="${escapeHtml(file.origPath || "")}" data-is-image="${file.isImage ? "1" : "0"}" role="button" tabindex="0"`
+          : ""
       }>
-        <span class="file-caret">${hasDiff ? (isOpen ? SVG.chevronDown : SVG.chevronRight) : ""}</span>
+        <span class="file-caret">${canExpand ? (isOpen ? SVG.chevronDown : SVG.chevronRight) : ""}</span>
         <code class="f-code ${fileCodeClass(file.code)}">${escapeHtml(file.code)}</code>
         <span class="f-path" title="${escapeHtml(file.displayPath)}">${
           dir ? `<span class="f-dir">${escapeHtml(dir)}</span>` : ""
@@ -533,36 +773,46 @@ function renderCommitItem(repoId: string, c: CommitInfo): string {
           : `<div class="commit-files">${cd.files
               .map((f) => {
                 const fKey = `${repoId}|${c.hash}|${f.path}`;
+                const imgKey = `commit|${fKey}`;
                 const hasDiff = Boolean(f.diff && f.diff.trim());
+                const canExpand = hasDiff || Boolean(f.isImage);
                 const fOpen = openCommitFiles.has(fKey);
                 const { dir, base } = splitPath(f.path);
-                const stats = f.binary
-                  ? `<span class="stat-bin">${escapeHtml(s.binaryShort)}</span>`
-                  : `${f.additions > 0 ? `<span class="stat-add">+${f.additions}</span>` : ""}${
-                      f.deletions > 0 ? `<span class="stat-del">−${f.deletions}</span>` : ""
-                    }`;
+                const stats =
+                  f.isImage && f.binary
+                    ? `<span class="stat-img">${escapeHtml(s.imageShort)}</span>`
+                    : f.binary
+                      ? `<span class="stat-bin">${escapeHtml(s.binaryShort)}</span>`
+                      : `${f.additions > 0 ? `<span class="stat-add">+${f.additions}</span>` : ""}${
+                          f.deletions > 0 ? `<span class="stat-del">−${f.deletions}</span>` : ""
+                        }`;
+                const animClass = justOpenedKey === `cfile:${fKey}` ? "anim-reveal" : "";
+                const textDiffHtml = hasDiff
+                  ? `<div class="diff-box ${f.isImage ? "" : animClass}">${formatDiffHtml(f.diff || "")}${
+                      f.diffTruncated
+                        ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((f.totalDiffLines || 0) - 80))}</div>`
+                        : ""
+                    }</div>`
+                  : "";
+                const expandedHtml = fOpen
+                  ? f.isImage
+                    ? renderImageDiffBox(imgKey, textDiffHtml, hasDiff, animClass)
+                    : textDiffHtml
+                  : "";
                 return `
                   <div class="file-item ${fOpen ? "is-open" : ""}">
-                    <div class="file-row ${hasDiff ? "is-clickable" : ""}" ${
-                      hasDiff
-                        ? `data-action="toggle-commit-file" data-cfile-key="${escapeHtml(fKey)}" role="button" tabindex="0"`
+                    <div class="file-row ${canExpand ? "is-clickable" : ""}" ${
+                      canExpand
+                        ? `data-action="toggle-commit-file" data-cfile-key="${escapeHtml(fKey)}" data-repo="${escapeHtml(repoId)}" data-hash="${escapeHtml(c.hash)}" data-path="${escapeHtml(f.path)}" data-orig-path="${escapeHtml(f.origPath || "")}" data-is-image="${f.isImage ? "1" : "0"}" role="button" tabindex="0"`
                         : ""
                     }>
-                      <span class="file-caret">${hasDiff ? (fOpen ? SVG.chevronDown : SVG.chevronRight) : ""}</span>
+                      <span class="file-caret">${canExpand ? (fOpen ? SVG.chevronDown : SVG.chevronRight) : ""}</span>
                       <span class="f-path" title="${escapeHtml(f.path)}">${
                         dir ? `<span class="f-dir">${escapeHtml(dir)}</span>` : ""
                       }<span class="f-base">${escapeHtml(base)}</span></span>
                       <span class="f-stats">${stats}</span>
                     </div>
-                    ${
-                      fOpen && hasDiff
-                        ? `<div class="diff-box ${justOpenedKey === `cfile:${fKey}` ? "anim-reveal" : ""}">${formatDiffHtml(f.diff || "")}${
-                            f.diffTruncated
-                              ? `<div class="d-line d-sep">${escapeHtml(s.hiddenLines((f.totalDiffLines || 0) - 80))}</div>`
-                              : ""
-                          }</div>`
-                        : ""
-                    }
+                    ${expandedHtml}
                   </div>
                 `;
               })
@@ -1439,6 +1689,7 @@ async function loadDetails(repoId: string) {
     const payload = res.structuredContent as { details?: RepoDetails } | undefined;
     if (payload?.details) {
       detailsCache.set(repoId, payload.details);
+      invalidateWorkingImageDiffs(repoId, payload.details);
     }
   } catch {
     setFlash(repoId, t().flashDetailsErr, "err");
@@ -1541,6 +1792,7 @@ async function refreshAll(silent = false) {
         const prev = detailsCache.get(id);
         if (!prev || JSON.stringify(prev) !== JSON.stringify(details)) {
           detailsCache.set(id, details);
+          invalidateWorkingImageDiffs(id, details);
           if (prev) markRepoChanged(id);
           changed = true;
         }
@@ -1837,6 +2089,7 @@ function applySingleRepoResult(
   }
   if (payload.details) {
     detailsCache.set(repoId, payload.details);
+    invalidateWorkingImageDiffs(repoId, payload.details);
   }
   if (payload.updatedAt) {
     const parsed = Date.parse(payload.updatedAt);
@@ -2101,7 +2354,10 @@ async function fetchRepo(repoId: string) {
     if (payload?.repo) {
       repos = repos.map((r) => (r.id === repoId ? payload.repo! : r));
     }
-    if (payload?.details) detailsCache.set(repoId, payload.details);
+    if (payload?.details) {
+      detailsCache.set(repoId, payload.details);
+      invalidateWorkingImageDiffs(repoId, payload.details);
+    }
     if (payload?.updatedAt) {
       const parsed = Date.parse(payload.updatedAt);
       if (Number.isFinite(parsed)) lastUpdatedAt = parsed;
@@ -2352,6 +2608,17 @@ rootEl.addEventListener("click", (event) => {
         else {
           openDiffs.add(key);
           justOpenedKey = `diff:${key}`;
+          if (target.dataset.isImage === "1") {
+            const imgKey = `wt|${key}`;
+            if (!imageDiffCache.has(imgKey) && !loadingImageDiffs.has(imgKey)) {
+              const repo = target.dataset.repo || "";
+              const filePath = target.dataset.path || "";
+              const origPath = target.dataset.origPath || undefined;
+              const group = (target.dataset.group || undefined) as FileGroup | undefined;
+              void loadImageDiff(imgKey, { repo, path: filePath, origPath, group });
+              break;
+            }
+          }
         }
         render();
       }
@@ -2370,7 +2637,35 @@ rootEl.addEventListener("click", (event) => {
         else {
           openCommitFiles.add(key);
           justOpenedKey = `cfile:${key}`;
+          if (target.dataset.isImage === "1") {
+            const imgKey = `commit|${key}`;
+            if (!imageDiffCache.has(imgKey) && !loadingImageDiffs.has(imgKey)) {
+              const repo = target.dataset.repo || "";
+              const hash = target.dataset.hash || "";
+              const filePath = target.dataset.path || "";
+              const origPath = target.dataset.origPath || undefined;
+              void loadImageDiff(imgKey, { repo, path: filePath, origPath, hash });
+              break;
+            }
+          }
         }
+        render();
+      }
+      break;
+    }
+    case "set-img-mode": {
+      const mode = target.dataset.mode;
+      if (mode === "side" || mode === "swipe") {
+        imageCompareMode = mode;
+        render();
+      }
+      break;
+    }
+    case "set-svg-mode": {
+      const imgKey = target.dataset.imgKey;
+      const svgMode = target.dataset.svgMode;
+      if (imgKey && (svgMode === "preview" || svgMode === "code")) {
+        svgViewMode.set(imgKey, svgMode);
         render();
       }
       break;
@@ -2611,8 +2906,32 @@ rootEl.addEventListener("input", (event) => {
   }
   if (el.dataset.branchRepo) {
     branchInputDraft = el.value;
+    return;
+  }
+  if (el.dataset.swipeKey) {
+    const pos = Math.max(0, Math.min(100, Number(el.value) || 0));
+    imageSwipePos.set(el.dataset.swipeKey, pos);
+    const stage = el.closest<HTMLElement>(".img-swipe-stage");
+    if (stage) stage.style.setProperty("--pos", `${pos}%`);
   }
 });
+
+rootEl.addEventListener(
+  "load",
+  (event) => {
+    const img = event.target as HTMLImageElement | null;
+    if (!img || img.tagName !== "IMG") return;
+    const dimKey = img.dataset.dimKey;
+    if (!dimKey || !img.naturalWidth || !img.naturalHeight) return;
+    imageDims.set(dimKey, { w: img.naturalWidth, h: img.naturalHeight });
+    const text = `${img.naturalWidth}×${img.naturalHeight}`;
+    const outs = rootEl.querySelectorAll<HTMLElement>(`[data-dim-out="${CSS.escape(dimKey)}"]`);
+    for (const out of outs) {
+      out.textContent = out.closest(".img-swipe-tag") ? ` ${text}` : text;
+    }
+  },
+  true
+);
 
 rootEl.addEventListener("keydown", (event) => {
   const el = event.target as HTMLElement | null;

@@ -17055,6 +17055,31 @@ var MAX_LINES_PER_FILE = 80;
 var MAX_FILES_PER_COMMIT = 50;
 var MAX_PUSH_LOG_LINES = 120;
 var PUSH_TIMEOUT_MS = 15 * 60 * 1e3;
+var MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+var IMAGE_MIMES = /* @__PURE__ */ new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
+  [".svg", "image/svg+xml"],
+  [".ico", "image/x-icon"],
+  [".avif", "image/avif"],
+  [".bmp", "image/bmp"]
+]);
+function getImageMime(filePath) {
+  return IMAGE_MIMES.get(path.extname(filePath || "").toLowerCase()) || null;
+}
+function isImagePath(filePath) {
+  return Boolean(getImageMime(filePath));
+}
+function isSafeRepoRelativePath(cwd, relPath) {
+  if (typeof relPath !== "string" || !relPath || relPath.includes("\0")) return false;
+  if (path.isAbsolute(relPath)) return false;
+  const base = path.resolve(cwd);
+  const resolved = path.resolve(base, relPath);
+  return resolved === base || resolved.startsWith(base + path.sep);
+}
 var ANSI_REGEX = /[\u001b\u009b][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
 var CONFLICT_CODES = /* @__PURE__ */ new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 var VALID_LOCALES = /* @__PURE__ */ new Set(["auto", "en", "de", "ja"]);
@@ -17309,6 +17334,64 @@ async function git(cwd, args, options = {}) {
   );
   return stdout;
 }
+async function gitBuffer(cwd, args, options = {}) {
+  const { stdout } = await execFileAsync(
+    "git",
+    ["-c", "core.quotepath=false", ...args],
+    {
+      cwd,
+      encoding: "buffer",
+      maxBuffer: MAX_IMAGE_BYTES + 256 * 1024,
+      timeout: options.timeout ?? 1e4,
+      env: buildGitEnv()
+    }
+  );
+  return stdout;
+}
+async function readGitImageBlob(cwd, rev, filePath, mime) {
+  const spec = rev === "" ? `:${filePath}` : `${rev}:${filePath}`;
+  let sizeRaw = "";
+  try {
+    sizeRaw = await git(cwd, ["cat-file", "-s", spec]);
+  } catch {
+    return null;
+  }
+  const bytes = Number.parseInt(sizeRaw.trim(), 10);
+  if (!Number.isFinite(bytes)) return null;
+  if (bytes > MAX_IMAGE_BYTES) {
+    return { dataUri: null, bytes, tooLarge: true };
+  }
+  try {
+    const buf = await gitBuffer(cwd, ["cat-file", "blob", spec]);
+    return {
+      dataUri: `data:${mime};base64,${buf.toString("base64")}`,
+      bytes: buf.length,
+      tooLarge: false
+    };
+  } catch {
+    return null;
+  }
+}
+async function readWorkingImageFile(cwd, filePath, mime) {
+  if (!isSafeRepoRelativePath(cwd, filePath)) return null;
+  const absPath = path.resolve(cwd, filePath);
+  let stat;
+  try {
+    stat = await fs.promises.stat(absPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+  if (stat.size > MAX_IMAGE_BYTES) {
+    return { dataUri: null, bytes: stat.size, tooLarge: true };
+  }
+  const buf = await fs.promises.readFile(absPath);
+  return {
+    dataUri: `data:${mime};base64,${buf.toString("base64")}`,
+    bytes: buf.length,
+    tooLarge: false
+  };
+}
 function resolveGitDir(cwd) {
   const dotGit = path.join(cwd, ".git");
   try {
@@ -17518,16 +17601,19 @@ function parseNumstatZ(raw) {
     const delStr = token.slice(firstTab + 1, secondTab);
     const rest = token.slice(secondTab + 1);
     let filePath = rest;
+    let origPath = null;
     if (rest === "") {
-      i++;
+      const oldPath = tokens[++i] || "";
       filePath = tokens[++i] || "";
+      if (oldPath && oldPath !== filePath) origPath = oldPath;
     }
     if (!filePath) continue;
     const binary = addStr === "-" || delStr === "-";
     map.set(filePath, {
       additions: binary ? 0 : Number.parseInt(addStr, 10) || 0,
       deletions: binary ? 0 : Number.parseInt(delStr, 10) || 0,
-      binary
+      binary,
+      origPath
     });
   }
   return map;
@@ -17721,8 +17807,10 @@ function buildFileEntry({ cwd, group, code, filePath, origPath, diffMap, numstat
     group,
     code,
     path: filePath,
+    origPath: origPath || null,
     displayPath,
     isDirectory,
+    isImage: !isDirectory && isImagePath(filePath),
     fileUri,
     additions: stats ? stats.additions : 0,
     deletions: stats ? stats.deletions : 0,
@@ -17932,6 +18020,8 @@ async function collectCommitDiff(repoId, rawHash) {
     const diffLines = diffTruncated ? rawLines.slice(0, MAX_LINES_PER_FILE) : rawLines;
     return {
       path: filePath,
+      origPath: stat?.origPath || null,
+      isImage: isImagePath(filePath),
       additions: stat ? stat.additions : 0,
       deletions: stat ? stat.deletions : 0,
       binary: stat ? stat.binary : false,
@@ -17953,6 +18043,59 @@ async function collectCommitDiff(repoId, rawHash) {
     totalFiles,
     filesTruncated,
     files
+  };
+}
+async function collectImageDiff(args) {
+  const repoEntry = resolveRepo(args?.repo);
+  if (!repoEntry) {
+    throw new Error(`Invalid repository: ${args?.repo}`);
+  }
+  const cwd = repoEntry.repoPath;
+  const filePath = typeof args?.path === "string" ? args.path : "";
+  if (!isSafeRepoRelativePath(cwd, filePath)) {
+    throw new Error(`Invalid path: ${filePath}`);
+  }
+  const mime = getImageMime(filePath);
+  if (!mime) {
+    throw new Error(`Not a supported image file: ${filePath}`);
+  }
+  const origPath = typeof args?.origPath === "string" ? args.origPath : "";
+  const beforePath = origPath && isSafeRepoRelativePath(cwd, origPath) ? origPath : filePath;
+  const hash = typeof args?.hash === "string" ? args.hash.trim() : "";
+  const group = typeof args?.group === "string" ? args.group : "";
+  let before = null;
+  let after = null;
+  if (hash) {
+    if (!isValidCommitHash(hash)) {
+      throw new Error(`Invalid commit hash: ${hash}`);
+    }
+    [before, after] = await Promise.all([
+      readGitImageBlob(cwd, `${hash}^`, beforePath, mime),
+      readGitImageBlob(cwd, hash, filePath, mime)
+    ]);
+  } else if (group === "untracked") {
+    before = null;
+    after = await readWorkingImageFile(cwd, filePath, mime);
+  } else if (group === "staged") {
+    [before, after] = await Promise.all([
+      readGitImageBlob(cwd, "HEAD", beforePath, mime),
+      readGitImageBlob(cwd, "", filePath, mime)
+    ]);
+  } else {
+    const [idxBefore, workAfter] = await Promise.all([
+      readGitImageBlob(cwd, "", beforePath, mime),
+      readWorkingImageFile(cwd, filePath, mime)
+    ]);
+    before = idxBefore ?? await readGitImageBlob(cwd, "HEAD", beforePath, mime);
+    after = workAfter;
+  }
+  return {
+    repo: repoEntry.id,
+    path: filePath,
+    mime,
+    isSvg: mime === "image/svg+xml",
+    before,
+    after
   };
 }
 var server = new Server(
@@ -18235,6 +18378,23 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       description: "Runs git fetch --prune across all discovered repositories.",
       inputSchema: { type: "object", properties: {} },
       _meta: { ui: { visibility: ["app"] } }
+    },
+    {
+      name: "image_diff",
+      title: "Image diff",
+      description: "Loads before/after image data URIs for visual diff comparison.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          path: { type: "string" },
+          origPath: { type: "string" },
+          group: { type: "string", enum: ["staged", "unstaged", "untracked", "conflict"] },
+          hash: { type: "string" }
+        },
+        required: ["repo", "path"]
+      },
+      _meta: { ui: { visibility: ["app"] } }
     }
   ]
 }));
@@ -18259,6 +18419,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
       ],
       structuredContent: { commitDiff }
+    };
+  }
+  if (name === "image_diff") {
+    const imageDiff = await collectImageDiff(args);
+    return {
+      content: [{ type: "text", text: `Image diff for ${imageDiff.path}` }],
+      structuredContent: { imageDiff }
     };
   }
   if (name === "toggle_pin") {

@@ -189,6 +189,19 @@ export interface Strings {
   flashStashed: string;
   flashStashPopped: string;
   flashStashDropped: string;
+  imageShort: string;
+  loadingImageDiff: string;
+  imageDiffFailed: string;
+  imageTooLarge: (mb: string) => string;
+  imageBefore: string;
+  imageAfter: string;
+  imageAdded: string;
+  imageDeleted: string;
+  imageModeSide: string;
+  imageModeSwipe: string;
+  imageModePreview: string;
+  imageModeCode: string;
+  imageSliderAria: string;
 }
 
 const en: Strings = {
@@ -399,6 +412,19 @@ const en: Strings = {
   flashStashed: "Changes stashed",
   flashStashPopped: "Stash applied",
   flashStashDropped: "Stash dropped",
+  imageShort: "img",
+  loadingImageDiff: "Loading image preview…",
+  imageDiffFailed: "Could not load image preview.",
+  imageTooLarge: (mb) => `Exceeds ${mb} preview limit`,
+  imageBefore: "Before",
+  imageAfter: "After",
+  imageAdded: "Added",
+  imageDeleted: "Deleted",
+  imageModeSide: "Side by side",
+  imageModeSwipe: "Slider",
+  imageModePreview: "Preview",
+  imageModeCode: "Code",
+  imageSliderAria: "Compare before and after image",
 };
 
 const de: Strings = {
@@ -609,6 +635,19 @@ const de: Strings = {
   flashStashed: "Änderungen gestasht",
   flashStashPopped: "Stash angewendet",
   flashStashDropped: "Stash gelöscht",
+  imageShort: "Bild",
+  loadingImageDiff: "Lade Bildvorschau…",
+  imageDiffFailed: "Bildvorschau konnte nicht geladen werden.",
+  imageTooLarge: (mb) => `Überschreitet ${mb} Vorschau-Limit`,
+  imageBefore: "Vorher",
+  imageAfter: "Nachher",
+  imageAdded: "Neu",
+  imageDeleted: "Gelöscht",
+  imageModeSide: "Nebeneinander",
+  imageModeSwipe: "Schieberegler",
+  imageModePreview: "Vorschau",
+  imageModeCode: "Code",
+  imageSliderAria: "Vorher- und Nachher-Bild vergleichen",
 };
 
 const ja: Strings = {
@@ -819,6 +858,19 @@ const ja: Strings = {
   flashStashed: "スタッシュに保存しました",
   flashStashPopped: "スタッシュを適用しました",
   flashStashDropped: "スタッシュを削除しました",
+  imageShort: "画像",
+  loadingImageDiff: "画像プレビューを読み込み中…",
+  imageDiffFailed: "画像プレビューを読み込めませんでした。",
+  imageTooLarge: (mb) => `${mb} のプレビュー上限を超えています`,
+  imageBefore: "変更前",
+  imageAfter: "変更後",
+  imageAdded: "追加",
+  imageDeleted: "削除",
+  imageModeSide: "並べて比較",
+  imageModeSwipe: "スライダー",
+  imageModePreview: "プレビュー",
+  imageModeCode: "コード",
+  imageSliderAria: "変更前と変更後の画像を比較",
 };
 
 export const translations: Record<Lang, Strings> = { en, de, ja };

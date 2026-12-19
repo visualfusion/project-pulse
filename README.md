@@ -18,7 +18,7 @@ In a narrow side pane it renders as a compact accordion. In a wider pane or the 
 
 Project Pulse covers routine tasks so you do not have to switch to a terminal for small steps:
 
-- Inspect staged, unstaged, and untracked files with `+`/`-` line counts and collapsible diffs.
+- Inspect staged, unstaged, and untracked files with `+`/`-` line counts, collapsible text diffs, and visual image diffs (side-by-side or before/after slider, plus Preview/Code toggle for SVGs).
 - Click recent commits to read their message body, author, file stats, and diffs.
 - Stage or unstage individual files or whole groups, then commit directly from the panel (pre-commit hooks run normally).
 - Switch local branches or create a new one from the branch pill.
