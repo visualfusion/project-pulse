@@ -77,6 +77,39 @@ interface ImageDiffData {
   after: ImageSide | null;
 }
 
+interface FileContentData {
+  repo: string;
+  path: string;
+  kind: "text" | "image" | "binary";
+  content?: string;
+  mime?: string;
+  dataUri?: string | null;
+  bytes: number;
+  totalLines?: number;
+  shownLines?: number;
+  truncated?: boolean;
+  tooLarge?: boolean;
+  diff?: string;
+  diffTruncated?: boolean;
+  totalDiffLines?: number;
+}
+
+interface FileViewerState {
+  repoId: string;
+  repoName: string;
+  path: string;
+  fileUri: string | null;
+  group: FileGroup | null;
+  origPath: string | null;
+  isImage: boolean;
+  mode: "file" | "diff";
+  loading: boolean;
+  error: string | null;
+  data: FileContentData | null;
+  savedWindowScroll: number;
+  savedDetailScroll: number;
+}
+
 interface CommitInfo {
   hash: string;
   subject: string;
@@ -205,6 +238,10 @@ let imageCompareMode: "side" | "swipe" = "side";
 const imageSwipePos = new Map<string, number>();
 const svgViewMode = new Map<string, "preview" | "code">();
 const imageDims = new Map<string, { w: number; h: number }>();
+let fileViewer: FileViewerState | null = null;
+let fileViewerWrap = false;
+let fileViewerCopied = false;
+let fileViewerCopyTimer: number | null = null;
 const detailsCache = new Map<string, RepoDetails>();
 const loadingRepos = new Set<string>();
 const fetchingRepos = new Set<string>();
@@ -286,6 +323,9 @@ const SVG = {
   pinFilled: `<svg viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 2.3l4 4-1.5 1.5-1.1-.4-2.8 2.8.4 1.8-1.2 1.2-2.6-2.6-2.7 2.7-.5-.5 2.7-2.7L1.8 7.5 3 6.3l1.8.4 2.8-2.8-.4-1.1 2.5-.5z"/></svg>`,
   openFile: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5H4.5A1.5 1.5 0 0 0 3 4v8a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 13 12V6.5"/><path d="M9 2.5l4 4"/><path d="M7.5 9.5l3.5-3.5"/></svg>`,
   external: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/><path d="M11.5 9.5V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5"/></svg>`,
+  arrowLeft: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.2L5.2 8 10 12.8"/><path d="M5.5 8h7.5"/></svg>`,
+  wrap: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M2.5 8h8.5a2 2 0 1 1 0 4H8.5"/><path d="M10 10.5L8.2 12l1.8 1.5"/><path d="M2.5 12h3.5"/></svg>`,
+  copy: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3 10.5H2.8A1.3 1.3 0 0 1 1.5 9.2V2.8A1.3 1.3 0 0 1 2.8 1.5h6.4a1.3 1.3 0 0 1 1.3 1.3V3"/></svg>`,
   download: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5"/><path d="M5 7l3 3 3-3"/><path d="M2.5 12.5h11"/></svg>`,
   upload: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10V2.5"/><path d="M5 5.5l3-3 3 3"/><path d="M2.5 12.5h11"/></svg>`,
   close: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6"/><path d="M11.8 4.2l-7.6 7.6"/></svg>`,
@@ -670,7 +710,7 @@ function renderFileRow(repoId: string, file: FileChange): string {
             }`;
 
   const openBtn = file.fileUri
-    ? `<button class="icon-btn file-open-btn" type="button" data-tip="${escapeHtml(s.openFileTip)}" aria-label="${escapeHtml(s.openFileTip)}" data-action="open-file" data-repo="${escapeHtml(repoId)}" data-uri="${escapeHtml(file.fileUri)}">${SVG.openFile}</button>`
+    ? `<button class="icon-btn file-open-btn" type="button" data-tip="${escapeHtml(s.openFileTip)}" aria-label="${escapeHtml(s.openFileTip)}" data-action="open-file" data-repo="${escapeHtml(repoId)}" data-path="${escapeHtml(file.path)}" data-group="${escapeHtml(file.group)}" data-orig-path="${escapeHtml(file.origPath || "")}" data-is-image="${file.isImage ? "1" : "0"}" data-uri="${escapeHtml(file.fileUri)}">${SVG.openFile}</button>`
     : "";
 
   const fileActions: string[] = [];
@@ -1489,6 +1529,142 @@ function renderListContent(): string {
   ].join("");
 }
 
+function renderFileViewer(): string {
+  if (!fileViewer) return "";
+  const s = t();
+  const fv = fileViewer;
+  const { dir, base } = splitPath(fv.path);
+  const data = fv.data;
+  const metaParts: string[] = [];
+  if (data) {
+    if (data.kind === "text" && data.totalLines && !data.tooLarge) {
+      metaParts.push(s.fileLinesCount(data.totalLines));
+    }
+    if (data.kind === "image") {
+      const dims = formatDimText(`fv:${fv.repoId}|${fv.path}`);
+      if (dims) metaParts.push(dims);
+    }
+    metaParts.push(formatBytes(data.bytes));
+  }
+
+  const hasTextDiff = Boolean(data?.diff && data.diff.trim());
+  const hasImageDiff = fv.isImage && fv.group !== null && fv.group !== "untracked";
+  const canToggleDiff = hasTextDiff || hasImageDiff;
+  const activeMode: "file" | "diff" = canToggleDiff ? fv.mode : "file";
+
+  const actions: string[] = [];
+  if (canToggleDiff) {
+    actions.push(`
+      <div class="img-seg" role="group">
+        <button class="img-seg-btn ${activeMode === "file" ? "is-active" : ""}" type="button" data-action="set-fv-mode" data-fv-mode="file">${escapeHtml(s.fileViewWhole)}</button>
+        <button class="img-seg-btn ${activeMode === "diff" ? "is-active" : ""}" type="button" data-action="set-fv-mode" data-fv-mode="diff">${escapeHtml(s.fileViewDiff)}</button>
+      </div>
+    `);
+  }
+  if ((activeMode === "file" && data?.kind === "text" && !data.tooLarge) || (activeMode === "diff" && hasTextDiff && !hasImageDiff)) {
+    actions.push(
+      `<button class="icon-btn ${fileViewerWrap ? "is-active-icon" : ""}" type="button" data-action="toggle-file-wrap" data-tip="${escapeHtml(s.wrapToggleTip)}" aria-label="${escapeHtml(s.wrapToggleTip)}">${SVG.wrap}</button>`
+    );
+  }
+  if (data?.kind === "text" && !data.tooLarge) {
+    actions.push(
+      `<button class="icon-btn ${fileViewerCopied ? "is-active-icon" : ""}" type="button" data-action="copy-file-content" data-tip="${escapeHtml(fileViewerCopied ? s.copiedShort : s.copyContentTip)}" aria-label="${escapeHtml(fileViewerCopied ? s.copiedShort : s.copyContentTip)}">${SVG.copy}</button>`
+    );
+  }
+  if (fv.fileUri) {
+    actions.push(
+      `<button class="icon-btn" type="button" data-action="open-file-external" data-repo="${escapeHtml(fv.repoId)}" data-uri="${escapeHtml(fv.fileUri)}" data-tip="${escapeHtml(s.openExternalTabTip)}" aria-label="${escapeHtml(s.openExternalTabTip)}">${SVG.external}</button>`
+    );
+  }
+
+  let bodyHtml = "";
+  if (fv.loading) {
+    bodyHtml = `<div class="fv-notice">${escapeHtml(s.loadingFile)}</div>`;
+  } else if (fv.error) {
+    bodyHtml = `<div class="fv-notice">${escapeHtml(fv.error)}</div>`;
+  } else if (activeMode === "diff" && hasImageDiff) {
+    const imgKey = `wt|${fv.repoId}|${fv.group}|${fv.path}`;
+    const textDiffHtml = hasTextDiff
+      ? `<div class="fv-diff-box ${fileViewerWrap ? "is-wrapped" : ""}">${formatDiffHtml(data?.diff || "")}${
+          data?.diffTruncated
+            ? `<div class="fv-truncated">${escapeHtml(s.fileTruncatedNote(2000, data.totalDiffLines || 2000))}</div>`
+            : ""
+        }</div>`
+      : "";
+    bodyHtml = `<div class="fv-img-diff">${renderImageDiffBox(imgKey, textDiffHtml, hasTextDiff, "")}</div>`;
+  } else if (activeMode === "diff" && hasTextDiff) {
+    bodyHtml = `<div class="fv-diff-box ${fileViewerWrap ? "is-wrapped" : ""}">${formatDiffHtml(data?.diff || "")}${
+      data?.diffTruncated
+        ? `<div class="fv-truncated">${escapeHtml(s.fileTruncatedNote(2000, data.totalDiffLines || 2000))}</div>`
+        : ""
+    }</div>`;
+  } else if (!data) {
+    bodyHtml = `<div class="fv-notice">${escapeHtml(s.fileLoadFailed)}</div>`;
+  } else if (data.kind === "image") {
+    bodyHtml = data.tooLarge
+      ? `<div class="fv-notice">${escapeHtml(s.imageTooLarge("2 MB"))} (${escapeHtml(formatBytes(data.bytes))})</div>`
+      : data.dataUri
+        ? `<div class="fv-img-wrap"><div class="img-stage"><img class="fv-img" data-dim-key="fv:${escapeHtml(fv.repoId)}|${escapeHtml(fv.path)}" src="${escapeHtml(data.dataUri)}" alt="${escapeHtml(base)}" /></div></div>`
+        : `<div class="fv-notice">${escapeHtml(s.fileLoadFailed)}</div>`;
+  } else if (data.kind === "binary") {
+    bodyHtml = `
+      <div class="fv-notice">
+        <div>${escapeHtml(s.fileBinaryNote)} (${escapeHtml(formatBytes(data.bytes))})</div>
+        ${
+          fv.fileUri
+            ? `<button class="act-btn" type="button" data-action="open-file-external" data-repo="${escapeHtml(fv.repoId)}" data-uri="${escapeHtml(fv.fileUri)}">${SVG.external}<span>${escapeHtml(s.openExternalTabTip)}</span></button>`
+            : ""
+        }
+      </div>
+    `;
+  } else if (data.tooLarge) {
+    bodyHtml = `
+      <div class="fv-notice">
+        <div>${escapeHtml(s.fileTooLargeNote("512 KB"))} (${escapeHtml(formatBytes(data.bytes))})</div>
+        ${
+          fv.fileUri
+            ? `<button class="act-btn" type="button" data-action="open-file-external" data-repo="${escapeHtml(fv.repoId)}" data-uri="${escapeHtml(fv.fileUri)}">${SVG.external}<span>${escapeHtml(s.openExternalTabTip)}</span></button>`
+            : ""
+        }
+      </div>
+    `;
+  } else {
+    const lines = (data.content || "").split("\n");
+    const linesHtml = lines
+      .map(
+        (line, i) =>
+          `<div class="fv-line"><span class="fv-ln">${i + 1}</span><span class="fv-txt">${escapeHtml(line) || " "}</span></div>`
+      )
+      .join("");
+    const truncHtml = data.truncated
+      ? `<div class="fv-truncated">${escapeHtml(s.fileTruncatedNote(data.shownLines || lines.length, data.totalLines || lines.length))}</div>`
+      : "";
+    bodyHtml = `<div class="fv-code ${fileViewerWrap ? "is-wrapped" : ""}">${linesHtml}</div>${truncHtml}`;
+  }
+
+  return `
+    <section class="file-viewer anim-reveal">
+      <header class="fv-head">
+        <div class="fv-top-row">
+          <button class="fv-back-btn" type="button" data-action="close-file-viewer" data-tip="${escapeHtml(s.backTip)}" aria-label="${escapeHtml(s.backTip)}">${SVG.arrowLeft}<span>${escapeHtml(s.backBtn)}</span></button>
+          <div class="fv-actions">${actions.join("")}</div>
+        </div>
+        <div class="fv-path-row">
+          <span class="fv-path" title="${escapeHtml(fv.path)}">
+            <span class="fv-repo">${escapeHtml(fv.repoName)}</span>
+            <span class="ps-sep">/</span>
+            ${dir ? `<span class="f-dir">${escapeHtml(dir)}</span>` : ""}<span class="f-base">${escapeHtml(base)}</span>
+          </span>
+          <span class="fv-meta" data-dim-out="fv:${escapeHtml(fv.repoId)}|${escapeHtml(fv.path)}">${escapeHtml(metaParts.join(" · "))}</span>
+        </div>
+      </header>
+      <div class="fv-body">
+        ${bodyHtml}
+      </div>
+    </section>
+  `;
+}
+
 function render() {
   hideTooltip();
   const s = t();
@@ -1500,6 +1676,7 @@ function render() {
   const selEnd = activeEl && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
   const sidebarScroll = rootEl.querySelector<HTMLElement>(".sidebar")?.scrollTop ?? 0;
   const detailScroll = rootEl.querySelector<HTMLElement>(".detail-pane")?.scrollTop ?? 0;
+  const fvBodyScroll = rootEl.querySelector<HTMLElement>(".fv-body")?.scrollTop ?? 0;
 
   const activeCount = repos.filter(isRepoActive).length;
   const unpushedCount = repos.filter(isRepoUnpushed).length;
@@ -1555,9 +1732,21 @@ function render() {
     </header>
   `;
 
-  const detailPaneHtml = selectedRepo
-    ? renderDetailsContent(selectedRepo, "pane")
-    : `<div class="pane-empty">${escapeHtml(s.selectRepoPrompt)}</div>`;
+  if (fileViewer && !wideQuery.matches) {
+    rootEl.innerHTML = `<div class="shell is-viewing-file">${renderFileViewer()}</div>`;
+    const nextFvBody = rootEl.querySelector<HTMLElement>(".fv-body");
+    if (nextFvBody && fvBodyScroll > 0) nextFvBody.scrollTop = fvBodyScroll;
+    justOpenedKey = null;
+    justPinnedRepo = null;
+    animateListFilter = false;
+    return;
+  }
+
+  const detailPaneHtml = fileViewer
+    ? renderFileViewer()
+    : selectedRepo
+      ? renderDetailsContent(selectedRepo, "pane")
+      : `<div class="pane-empty">${escapeHtml(s.selectRepoPrompt)}</div>`;
 
   rootEl.innerHTML = `
     <div class="shell">
@@ -1596,6 +1785,8 @@ function render() {
   if (nextSidebar && sidebarScroll > 0) nextSidebar.scrollTop = sidebarScroll;
   const nextDetail = rootEl.querySelector<HTMLElement>(".detail-pane");
   if (nextDetail && detailScroll > 0) nextDetail.scrollTop = detailScroll;
+  const nextFvBody = rootEl.querySelector<HTMLElement>(".fv-body");
+  if (nextFvBody && fvBodyScroll > 0) nextFvBody.scrollTop = fvBodyScroll;
 
   const nextHealth = computeHealthCounts();
   if (
@@ -2471,8 +2662,131 @@ async function sendRepoPrompt(repoId: string, kind: "review" | "commit") {
   }
 }
 
+async function openFileViewer(
+  repoId: string,
+  filePath: string,
+  fileUri: string | null,
+  group: FileGroup | null,
+  origPath: string | null,
+  isImage: boolean
+) {
+  const repoName = repos.find((r) => r.id === repoId)?.name || repoId;
+  const savedWindowScroll = window.scrollY;
+  const savedDetailScroll = rootEl.querySelector<HTMLElement>(".detail-pane")?.scrollTop ?? 0;
+  fileViewerCopied = false;
+  if (fileViewerCopyTimer !== null) {
+    window.clearTimeout(fileViewerCopyTimer);
+    fileViewerCopyTimer = null;
+  }
+  fileViewer = {
+    repoId,
+    repoName,
+    path: filePath,
+    fileUri,
+    group,
+    origPath,
+    isImage,
+    mode: "file",
+    loading: true,
+    error: null,
+    data: null,
+    savedWindowScroll,
+    savedDetailScroll,
+  };
+  render();
+  if (!wideQuery.matches) window.scrollTo(0, 0);
+  else {
+    const dp = rootEl.querySelector<HTMLElement>(".detail-pane");
+    if (dp) dp.scrollTop = 0;
+  }
+  try {
+    const res = await app.callServerTool({
+      name: "read_file_content",
+      arguments: {
+        repo: repoId,
+        path: filePath,
+        ...(group ? { group } : {}),
+      },
+    });
+    const payload = res.structuredContent as { fileContent?: FileContentData } | undefined;
+    if (!fileViewer || fileViewer.repoId !== repoId || fileViewer.path !== filePath) return;
+    if (payload?.fileContent) {
+      fileViewer.data = payload.fileContent;
+    } else {
+      fileViewer.error = t().fileLoadFailed;
+    }
+  } catch (err) {
+    if (!fileViewer || fileViewer.repoId !== repoId || fileViewer.path !== filePath) return;
+    fileViewer.error = err instanceof Error ? err.message : t().fileLoadFailed;
+  } finally {
+    if (fileViewer && fileViewer.repoId === repoId && fileViewer.path === filePath) {
+      fileViewer.loading = false;
+      render();
+    }
+  }
+}
+
+function closeFileViewer() {
+  if (!fileViewer) return;
+  const { savedWindowScroll, savedDetailScroll } = fileViewer;
+  fileViewer = null;
+  fileViewerCopied = false;
+  if (fileViewerCopyTimer !== null) {
+    window.clearTimeout(fileViewerCopyTimer);
+    fileViewerCopyTimer = null;
+  }
+  render();
+  window.requestAnimationFrame(() => {
+    if (!wideQuery.matches) {
+      window.scrollTo(0, savedWindowScroll);
+    } else {
+      const dp = rootEl.querySelector<HTMLElement>(".detail-pane");
+      if (dp) dp.scrollTop = savedDetailScroll;
+    }
+  });
+}
+
+async function copyFileViewerContent() {
+  const text = fileViewer?.data?.content;
+  if (typeof text !== "string") return;
+  let ok = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+  }
+  if (ok) {
+    fileViewerCopied = true;
+    if (fileViewerCopyTimer !== null) window.clearTimeout(fileViewerCopyTimer);
+    fileViewerCopyTimer = window.setTimeout(() => {
+      fileViewerCopied = false;
+      fileViewerCopyTimer = null;
+      if (fileViewer) render();
+    }, 1500);
+    render();
+  }
+}
+
 async function handleSelectRepo(repoId: string) {
   if (wideQuery.matches) {
+    fileViewer = null;
     selectedRepo = repoId;
     if (!detailsCache.has(repoId)) await loadDetails(repoId);
     else render();
@@ -2671,6 +2985,48 @@ rootEl.addEventListener("click", (event) => {
       break;
     }
     case "open-file": {
+      const repo = target.dataset.repo || "";
+      const filePath = target.dataset.path || "";
+      const uri = target.dataset.uri || null;
+      const group = (target.dataset.group || null) as FileGroup | null;
+      const origPath = target.dataset.origPath || null;
+      const isImage = target.dataset.isImage === "1";
+      if (repo && filePath) void openFileViewer(repo, filePath, uri, group, origPath, isImage);
+      break;
+    }
+    case "set-fv-mode": {
+      const mode = target.dataset.fvMode;
+      if (fileViewer && (mode === "file" || mode === "diff")) {
+        fileViewer.mode = mode;
+        const fvBody = rootEl.querySelector<HTMLElement>(".fv-body");
+        if (fvBody) fvBody.scrollTop = 0;
+        if (mode === "diff" && fileViewer.isImage && fileViewer.group) {
+          const imgKey = `wt|${fileViewer.repoId}|${fileViewer.group}|${fileViewer.path}`;
+          if (!imageDiffCache.has(imgKey) && !loadingImageDiffs.has(imgKey)) {
+            void loadImageDiff(imgKey, {
+              repo: fileViewer.repoId,
+              path: fileViewer.path,
+              origPath: fileViewer.origPath || undefined,
+              group: fileViewer.group,
+            });
+            break;
+          }
+        }
+        render();
+      }
+      break;
+    }
+    case "close-file-viewer":
+      closeFileViewer();
+      break;
+    case "toggle-file-wrap":
+      fileViewerWrap = !fileViewerWrap;
+      render();
+      break;
+    case "copy-file-content":
+      void copyFileViewerContent();
+      break;
+    case "open-file-external": {
       const repo = target.dataset.repo || "";
       const uri = target.dataset.uri;
       if (uri) void openFileInPane(repo, uri);
@@ -2927,7 +3283,11 @@ rootEl.addEventListener(
     const text = `${img.naturalWidth}×${img.naturalHeight}`;
     const outs = rootEl.querySelectorAll<HTMLElement>(`[data-dim-out="${CSS.escape(dimKey)}"]`);
     for (const out of outs) {
-      out.textContent = out.closest(".img-swipe-tag") ? ` ${text}` : text;
+      if (dimKey.startsWith("fv:") && fileViewer?.data) {
+        out.textContent = `${text} · ${formatBytes(fileViewer.data.bytes)}`;
+      } else {
+        out.textContent = out.closest(".img-swipe-tag") ? ` ${text}` : text;
+      }
     }
   },
   true
@@ -2962,6 +3322,10 @@ document.addEventListener("keydown", (event) => {
     render();
     rootEl.querySelector<HTMLInputElement>("#repo-search-input")?.focus();
   } else if (event.key === "Escape") {
+    if (fileViewer) {
+      closeFileViewer();
+      return;
+    }
     let changed = false;
     if (branchMenuRepo) {
       branchMenuRepo = null;

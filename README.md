@@ -26,7 +26,7 @@ Project Pulse covers routine tasks so you do not have to switch to a terminal fo
 - Pull fast-forward changes (`git pull --ff-only`) when a branch is behind and the working tree is clean.
 - Push local commits in the background with a 2-click confirmation and live output log. Because the push runs inside the MCP server process, long `pre-push` hooks keep running even if you close the side pane. If a push fails, you can send the error log straight to your active chat.
 - Discard tracked unstaged changes (2-click confirmation) or stash, pop, and drop changes.
-- Open any changed file in Antigravity's side pane, attach a repo's status and diff to your next chat message, or open the repository on GitHub.
+- View any changed file directly inside Project Pulse with line numbers, word wrap, copy, a File/Diff toggle, and a Back button (with an optional jump to an Antigravity editor tab), attach a repo's status and diff to your next chat message, or open the repository on GitHub.
 
 Background polling refreshes visible repositories every 8 seconds and only re-renders when something changed. You can pause it from the Live pill in the header.
 

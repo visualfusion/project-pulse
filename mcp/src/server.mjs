@@ -21,6 +21,8 @@ const MAX_FILES_PER_COMMIT = 50;
 const MAX_PUSH_LOG_LINES = 120;
 const PUSH_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_TEXT_VIEW_BYTES = 512 * 1024;
+const MAX_TEXT_VIEW_LINES = 2000;
 const IMAGE_MIMES = new Map([
   [".png", "image/png"],
   [".jpg", "image/jpeg"],
@@ -1211,6 +1213,145 @@ async function collectImageDiff(args) {
   };
 }
 
+async function collectFileContent(args) {
+  const repoEntry = resolveRepo(args?.repo);
+  if (!repoEntry) {
+    throw new Error(`Invalid repository: ${args?.repo}`);
+  }
+  const cwd = repoEntry.repoPath;
+  const filePath = typeof args?.path === "string" ? args.path : "";
+  if (!isSafeRepoRelativePath(cwd, filePath)) {
+    throw new Error(`Invalid path: ${filePath}`);
+  }
+  const hash = typeof args?.hash === "string" ? args.hash.trim() : "";
+  const group = typeof args?.group === "string" ? args.group : "";
+  if (hash && !isValidCommitHash(hash)) {
+    throw new Error(`Invalid commit hash: ${hash}`);
+  }
+
+  const mime = getImageMime(filePath);
+  if (mime) {
+    const img = hash
+      ? await readGitImageBlob(cwd, hash, filePath, mime)
+      : await readWorkingImageFile(cwd, filePath, mime);
+    if (!img) {
+      throw new Error(`File not found: ${filePath}`);
+    }
+    return {
+      repo: repoEntry.id,
+      path: filePath,
+      kind: "image",
+      mime,
+      dataUri: img.dataUri,
+      bytes: img.bytes,
+      tooLarge: img.tooLarge,
+    };
+  }
+
+  let bytes = 0;
+  let buf = null;
+  if (hash) {
+    const spec = `${hash}:${filePath}`;
+    let sizeRaw = "";
+    try {
+      sizeRaw = await git(cwd, ["cat-file", "-s", spec]);
+    } catch {
+      throw new Error(`File not found: ${filePath}`);
+    }
+    bytes = Number.parseInt(sizeRaw.trim(), 10);
+    if (!Number.isFinite(bytes)) {
+      throw new Error(`File not found: ${filePath}`);
+    }
+    if (bytes > MAX_TEXT_VIEW_BYTES) {
+      return {
+        repo: repoEntry.id,
+        path: filePath,
+        kind: "text",
+        content: "",
+        bytes,
+        totalLines: 0,
+        shownLines: 0,
+        truncated: false,
+        tooLarge: true,
+      };
+    }
+    buf = await gitBuffer(cwd, ["cat-file", "blob", spec]);
+  } else {
+    const absPath = path.resolve(cwd, filePath);
+    let stat;
+    try {
+      stat = await fs.promises.stat(absPath);
+    } catch {
+      throw new Error(`File not found: ${filePath}`);
+    }
+    if (!stat.isFile()) {
+      throw new Error(`File not found: ${filePath}`);
+    }
+    bytes = stat.size;
+    if (bytes > MAX_TEXT_VIEW_BYTES) {
+      return {
+        repo: repoEntry.id,
+        path: filePath,
+        kind: "text",
+        content: "",
+        bytes,
+        totalLines: 0,
+        shownLines: 0,
+        truncated: false,
+        tooLarge: true,
+      };
+    }
+    buf = await fs.promises.readFile(absPath);
+  }
+
+  const sample = buf.subarray(0, Math.min(buf.length, 8192));
+  if (sample.includes(0)) {
+    return {
+      repo: repoEntry.id,
+      path: filePath,
+      kind: "binary",
+      bytes: buf.length,
+      tooLarge: false,
+    };
+  }
+
+  const text = buf.toString("utf8");
+  const allLines = text.split(/\r?\n/);
+  const truncated = allLines.length > MAX_TEXT_VIEW_LINES;
+  const shownLines = truncated ? MAX_TEXT_VIEW_LINES : allLines.length;
+  const content = truncated ? allLines.slice(0, MAX_TEXT_VIEW_LINES).join("\n") : text;
+
+  let diff = "";
+  let diffTruncated = false;
+  let totalDiffLines = 0;
+  if (!hash && (group === "staged" || group === "unstaged" || group === "conflict")) {
+    const diffArgs =
+      group === "staged"
+        ? ["diff", "--cached", "--no-color", "-U3", "--", filePath]
+        : ["diff", "--no-color", "-U3", "--", filePath];
+    const rawDiff = await git(cwd, diffArgs).catch(() => "");
+    const diffLines = parseDiffByFile(rawDiff).get(filePath) || [];
+    totalDiffLines = diffLines.length;
+    diffTruncated = totalDiffLines > MAX_TEXT_VIEW_LINES;
+    diff = (diffTruncated ? diffLines.slice(0, MAX_TEXT_VIEW_LINES) : diffLines).join("\n");
+  }
+
+  return {
+    repo: repoEntry.id,
+    path: filePath,
+    kind: "text",
+    content,
+    bytes: buf.length,
+    totalLines: allLines.length,
+    shownLines,
+    truncated,
+    tooLarge: false,
+    diff,
+    diffTruncated,
+    totalDiffLines,
+  };
+}
+
 const server = new Server(
   { name: "project-pulse", version: "1.1.0" },
   { capabilities: { tools: {}, resources: {} } }
@@ -1512,6 +1653,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
       _meta: { ui: { visibility: ["app"] } },
     },
+    {
+      name: "read_file_content",
+      title: "Read file content",
+      description: "Reads a repository file for the in-plugin viewer (text, image, or binary metadata).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: { type: "string" },
+          path: { type: "string" },
+          group: { type: "string", enum: ["staged", "unstaged", "untracked", "conflict"] },
+          hash: { type: "string" },
+        },
+        required: ["repo", "path"],
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
   ],
 }));
 
@@ -1546,6 +1703,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     return {
       content: [{ type: "text", text: `Image diff for ${imageDiff.path}` }],
       structuredContent: { imageDiff },
+    };
+  }
+
+  if (name === "read_file_content") {
+    const fileContent = await collectFileContent(args);
+    return {
+      content: [{ type: "text", text: `Loaded ${fileContent.path}` }],
+      structuredContent: { fileContent },
     };
   }
 

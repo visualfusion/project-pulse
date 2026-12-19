@@ -202,6 +202,20 @@ export interface Strings {
   imageModePreview: string;
   imageModeCode: string;
   imageSliderAria: string;
+  backBtn: string;
+  backTip: string;
+  loadingFile: string;
+  fileLoadFailed: string;
+  fileBinaryNote: string;
+  fileTooLargeNote: (kb: string) => string;
+  fileTruncatedNote: (shown: number, total: number) => string;
+  fileLinesCount: (n: number) => string;
+  wrapToggleTip: string;
+  copyContentTip: string;
+  copiedShort: string;
+  openExternalTabTip: string;
+  fileViewWhole: string;
+  fileViewDiff: string;
 }
 
 const en: Strings = {
@@ -260,7 +274,7 @@ const en: Strings = {
   recentCommits: "Recent Commits",
   noUncommitted: "No uncommitted changes.",
   selectRepoPrompt: "Select a repository on the left.",
-  openFileTip: "Open file in side pane",
+  openFileTip: "View file",
   pinTip: "Pin repository to top",
   unpinTip: "Unpin repository",
   conflictShort: "confl.",
@@ -425,6 +439,20 @@ const en: Strings = {
   imageModePreview: "Preview",
   imageModeCode: "Code",
   imageSliderAria: "Compare before and after image",
+  backBtn: "Back",
+  backTip: "Back to repository (Esc)",
+  loadingFile: "Loading file…",
+  fileLoadFailed: "Could not load file.",
+  fileBinaryNote: "Binary file — text preview unavailable.",
+  fileTooLargeNote: (kb) => `File exceeds ${kb} preview limit.`,
+  fileTruncatedNote: (shown, total) => `Showing first ${shown} of ${total} lines.`,
+  fileLinesCount: (n) => `${n} ${n === 1 ? "line" : "lines"}`,
+  wrapToggleTip: "Toggle word wrap",
+  copyContentTip: "Copy file contents",
+  copiedShort: "Copied",
+  openExternalTabTip: "Open in Antigravity tab",
+  fileViewWhole: "File",
+  fileViewDiff: "Diff",
 };
 
 const de: Strings = {
@@ -483,7 +511,7 @@ const de: Strings = {
   recentCommits: "Letzte Commits",
   noUncommitted: "Keine uncommitteten Änderungen.",
   selectRepoPrompt: "Wähle links ein Repository aus.",
-  openFileTip: "Datei direkt im Seitenfenster öffnen",
+  openFileTip: "Datei anzeigen",
   pinTip: "Repository oben anpinnen",
   unpinTip: "Pin lösen",
   conflictShort: "Konfl.",
@@ -648,6 +676,20 @@ const de: Strings = {
   imageModePreview: "Vorschau",
   imageModeCode: "Code",
   imageSliderAria: "Vorher- und Nachher-Bild vergleichen",
+  backBtn: "Zurück",
+  backTip: "Zurück zum Repository (Esc)",
+  loadingFile: "Lade Datei…",
+  fileLoadFailed: "Datei konnte nicht geladen werden.",
+  fileBinaryNote: "Binärdatei – keine Textvorschau verfügbar.",
+  fileTooLargeNote: (kb) => `Datei überschreitet das Vorschau-Limit von ${kb}.`,
+  fileTruncatedNote: (shown, total) => `Zeige erste ${shown} von ${total} Zeilen.`,
+  fileLinesCount: (n) => `${n} ${n === 1 ? "Zeile" : "Zeilen"}`,
+  wrapToggleTip: "Zeilenumbruch umschalten",
+  copyContentTip: "Dateiinhalt kopieren",
+  copiedShort: "Kopiert",
+  openExternalTabTip: "In Antigravity-Tab öffnen",
+  fileViewWhole: "Datei",
+  fileViewDiff: "Diff",
 };
 
 const ja: Strings = {
@@ -706,7 +748,7 @@ const ja: Strings = {
   recentCommits: "最近のコミット",
   noUncommitted: "未コミットの変更はありません。",
   selectRepoPrompt: "左側からリポジトリを選択してください。",
-  openFileTip: "サイドペインでファイルを開く",
+  openFileTip: "ファイルを表示",
   pinTip: "先頭にピン留め",
   unpinTip: "ピン留めを解除",
   conflictShort: "競合",
@@ -871,6 +913,20 @@ const ja: Strings = {
   imageModePreview: "プレビュー",
   imageModeCode: "コード",
   imageSliderAria: "変更前と変更後の画像を比較",
+  backBtn: "戻る",
+  backTip: "リポジトリに戻る (Esc)",
+  loadingFile: "ファイルを読み込み中…",
+  fileLoadFailed: "ファイルを読み込めませんでした。",
+  fileBinaryNote: "バイナリファイル — テキストプレビューは利用できません。",
+  fileTooLargeNote: (kb) => `ファイルが ${kb} のプレビュー上限を超えています。`,
+  fileTruncatedNote: (shown, total) => `${total}行中、最初の${shown}行を表示しています。`,
+  fileLinesCount: (n) => `${n}行`,
+  wrapToggleTip: "折り返しを切り替え",
+  copyContentTip: "ファイル内容をコピー",
+  copiedShort: "コピー済み",
+  openExternalTabTip: "Antigravity タブで開く",
+  fileViewWhole: "ファイル",
+  fileViewDiff: "差分",
 };
 
 export const translations: Record<Lang, Strings> = { en, de, ja };

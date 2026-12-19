@@ -1403,6 +1403,205 @@ const html = `<!doctype html>
 
     .empty-btn { padding: 5px 10px; }
 
+    .file-viewer {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+      background: var(--pp-bg);
+    }
+
+    .fv-head {
+      position: sticky;
+      top: 0;
+      z-index: 12;
+      padding: 10px 12px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: color-mix(in srgb, var(--pp-bg) 84%, transparent);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      border-bottom: 1px solid var(--pp-border);
+    }
+
+    .fv-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .fv-back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px 4px 7px;
+      border-radius: 7px;
+      border: 1px solid var(--pp-border);
+      background: var(--pp-bg-sub);
+      color: var(--pp-fg);
+      font-size: 12px;
+      font-weight: 550;
+      box-shadow: var(--pp-card-shadow);
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .fv-back-btn:hover { background: var(--pp-bg-hover); }
+    .fv-back-btn svg { width: 13px; height: 13px; }
+
+    .fv-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .fv-path-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .fv-path {
+      font-family: var(--pp-mono);
+      font-size: 11.5px;
+      min-width: 0;
+      word-break: break-all;
+    }
+
+    .fv-repo {
+      font-family: var(--pp-font);
+      font-weight: 600;
+      color: var(--pp-fg-muted);
+    }
+
+    .fv-meta {
+      font-size: 10.5px;
+      color: var(--pp-fg-soft);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+
+    .fv-body {
+      flex: 1 1 auto;
+      padding: 10px 10px 24px;
+      overflow-x: auto;
+    }
+
+    .fv-code {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      background: var(--pp-bg-sub);
+      overflow-x: auto;
+      font-family: var(--pp-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 6px 0;
+      box-shadow: var(--pp-card-shadow);
+    }
+
+    .fv-line {
+      display: flex;
+      align-items: flex-start;
+      padding: 0 10px 0 0;
+    }
+
+    .fv-ln {
+      flex: 0 0 auto;
+      min-width: 38px;
+      padding: 0 10px 0 8px;
+      text-align: right;
+      color: var(--pp-fg-soft);
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      line-height: 1.64;
+    }
+
+    .fv-txt {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: pre;
+      color: var(--pp-fg);
+    }
+
+    .fv-code.is-wrapped .fv-txt {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .fv-diff-box {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      background: var(--pp-bg-sub);
+      overflow-x: auto;
+      font-family: var(--pp-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 6px 0;
+      box-shadow: var(--pp-card-shadow);
+    }
+
+    .fv-diff-box .d-line { white-space: pre; }
+    .fv-diff-box.is-wrapped .d-line { white-space: pre-wrap; word-break: break-word; }
+
+    .fv-img-diff .img-diff-box {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      background: var(--pp-bg-sub);
+      box-shadow: var(--pp-card-shadow);
+    }
+
+    .fv-truncated {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--pp-fg-muted);
+      text-align: center;
+    }
+
+    .fv-notice {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      background: var(--pp-bg-sub);
+      padding: 20px 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--pp-fg-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .fv-img-wrap {
+      border: 1px solid var(--pp-border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--pp-bg-sub);
+    }
+
+    .fv-img {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      margin: 0 auto;
+    }
+
+    .shell.is-viewing-file .file-viewer {
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .shell.is-viewing-file .fv-body {
+      overflow-y: auto;
+    }
+
     .tooltip {
       position: fixed;
       z-index: 9999;
