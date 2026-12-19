@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
+### Added
+- In-plugin file viewer (`read_file_content` app-only tool) with a frosted sticky header, Back button (`Esc`), scroll restoration, line numbers, word-wrap toggle, copy button, and image/binary handling so inspecting files never loses your place in Project Pulse.
+- File / Diff segmented toggle inside the viewer header to switch between the full file and its full-height text or visual image diff.
+- Optional secondary button in the viewer header to still open the file in a separate Antigravity tab when needed.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added

@@ -1353,7 +1353,7 @@ async function collectFileContent(args) {
 }
 
 const server = new Server(
-  { name: "project-pulse", version: "1.1.0" },
+  { name: "project-pulse", version: "1.2.0" },
   { capabilities: { tools: {}, resources: {} } }
 );
 
