@@ -1212,7 +1212,7 @@ async function collectImageDiff(args) {
 }
 
 const server = new Server(
-  { name: "project-pulse", version: "1.0.1" },
+  { name: "project-pulse", version: "1.1.0" },
   { capabilities: { tools: {}, resources: {} } }
 );
 

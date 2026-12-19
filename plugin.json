@@ -1,7 +1,7 @@
 {
   "name": "project-pulse",
   "displayName": "Project Pulse",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Live Git status dashboard for your local repositories in Antigravity — diffs, commit inspection, tags, stashes, push-gate aware async push, and chat actions (EN/DE/JA).",
   "author": {
     "name": "Christian Hamann",

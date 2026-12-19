@@ -18099,7 +18099,7 @@ async function collectImageDiff(args) {
   };
 }
 var server = new Server(
-  { name: "project-pulse", version: "1.0.1" },
+  { name: "project-pulse", version: "1.1.0" },
   { capabilities: { tools: {}, resources: {} } }
 );
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({

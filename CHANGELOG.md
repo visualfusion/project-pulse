@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Added
+- Visual image diffs for staged, unstaged, untracked, deleted, and commit changes (`png`, `jpg`, `webp`, `gif`, `svg`, `ico`, `avif`, `bmp`; up to 2 MB per image, loaded lazily on expand via the app-only `image_diff` tool).
+- Side-by-side and before/after swipe-slider comparison modes with checkerboard transparency backdrop, image dimensions, and file size deltas.
+- Preview/Code toggle for SVG files to switch between visual comparison and XML text diff.
+
+### Fixed
+- Made light-mode canvas and card surfaces fully opaque using `--color-background-primary` and `--color-text-primary`, and added a frosted-glass sticky header (`backdrop-filter: blur(14px)`) so scrolled content stays readable.
+- Updated transitive `cross-spawn` to `7.1.2` to fix a critical Windows command-injection advisory and approved `esbuild` install scripts via `allowScripts`.
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixed
