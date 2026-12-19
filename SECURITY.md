@@ -8,7 +8,7 @@ Only the latest release receives security fixes. Please update to the newest ver
 
 Please **do not** open a public issue for security vulnerabilities.
 
-Instead, use [GitHub's private vulnerability reporting](https://github.com/visualfusion/project-pulse/security/advisories/new) for this repository, or reach out to the maintainer directly.
+Instead, use [GitHub's private vulnerability reporting](https://github.com/visualfusion/projectpulse/security/advisories/new) for this repository, or reach out to the maintainer directly.
 
 Include:
 
@@ -20,7 +20,7 @@ You should get an initial response within a few days. Once a fix is available, w
 
 ## Scope
 
-Project Pulse runs locally as an MCP server over stdio. Areas of particular interest:
+ProjectPulse runs locally as an MCP server over stdio. Areas of particular interest:
 
 - Repository and path validation in `mcp/src/server.mjs` (`resolveRepo`, `isSafeRelativePath`)
 - Argument validation for commit hashes, branch names, and stash refs (`isValidCommitHash`, `isValidBranchName`, `isValidStashRef`)

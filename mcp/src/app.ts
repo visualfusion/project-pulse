@@ -200,7 +200,7 @@ interface StatusFlash {
   kind: "ok" | "err";
 }
 
-const app = new App({ name: "Project Pulse", version: "1.2.1" }, {});
+const app = new App({ name: "ProjectPulse", version: "1.2.1" }, {});
 
 const rootEl = document.getElementById("app") as HTMLDivElement;
 const tooltipEl = document.getElementById("tooltip") as HTMLDivElement;
@@ -1717,7 +1717,7 @@ function render() {
       <div class="title-row">
         <div class="title-block">
           <div class="brand-title">
-            <h1>Project Pulse</h1>
+            <h1>ProjectPulse</h1>
             <svg class="${pulseClasses}" viewBox="0 0 22 14" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG.pulseTrack}${SVG.pulseBeam}</svg>
           </div>
           ${renderPulseSummary()}

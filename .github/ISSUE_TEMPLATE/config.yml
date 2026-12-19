@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security Vulnerability
-    url: https://github.com/visualfusion/project-pulse/security/advisories/new
+    url: https://github.com/visualfusion/projectpulse/security/advisories/new
     about: Please report security issues privately instead of opening a public issue.

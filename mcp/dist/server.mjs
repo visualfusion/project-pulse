@@ -17050,7 +17050,7 @@ var StdioServerTransport = class {
 // src/server.mjs
 var execFileAsync = promisify(execFile);
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
-var APP_URI = "ui://project-pulse/app.html";
+var APP_URI = "ui://projectpulse/app.html";
 var MAX_LINES_PER_FILE = 80;
 var MAX_FILES_PER_COMMIT = 50;
 var MAX_PUSH_LOG_LINES = 120;
@@ -17105,10 +17105,11 @@ function resolveDataDir() {
   }
   const envDir = process.env.PLUGIN_DATA?.trim();
   if (envDir) return envDir;
-  return path.join(os.homedir(), ".gemini", "antigravity", "plugin_data", "project-pulse");
+  return path.join(os.homedir(), ".gemini", "antigravity", "plugin_data", "projectpulse");
 }
 var DATA_DIR = resolveDataDir();
 var PREFS_PATH = path.join(DATA_DIR, "prefs.json");
+var LEGACY_PREFS_PATH = path.join(path.dirname(DATA_DIR), "project-pulse", "prefs.json");
 function expandHome(input) {
   const trimmed = String(input || "").trim();
   if (!trimmed) return "";
@@ -17152,7 +17153,8 @@ function normalizeProjectDirs(rawDirs) {
 }
 function readPrefs() {
   try {
-    if (!fs.existsSync(PREFS_PATH)) {
+    const prefsFile = fs.existsSync(PREFS_PATH) ? PREFS_PATH : fs.existsSync(LEGACY_PREFS_PATH) ? LEGACY_PREFS_PATH : null;
+    if (!prefsFile) {
       return {
         pinned: [],
         cleanCollapsed: false,
@@ -17161,7 +17163,7 @@ function readPrefs() {
         projectDirs: []
       };
     }
-    const raw = JSON.parse(fs.readFileSync(PREFS_PATH, "utf8"));
+    const raw = JSON.parse(fs.readFileSync(prefsFile, "utf8"));
     const pinned = Array.isArray(raw?.pinned) ? [...new Set(raw.pinned.filter((n) => typeof n === "string" && n.length > 0))] : [];
     const cleanCollapsed = Boolean(raw?.cleanCollapsed);
     const autoRefresh = typeof raw?.autoRefresh === "boolean" ? raw.autoRefresh : true;
@@ -17195,7 +17197,7 @@ function resolveActiveDirs(prefs = readPrefs()) {
     const resolved = [...new Set(prefs.projectDirs.map(expandHome).filter(isExistingDir))];
     return { activeDirs: resolved, usingAutoDirs: false };
   }
-  const envRaw = process.env.PROJECT_PULSE_DIRS?.trim();
+  const envRaw = (process.env.PROJECTPULSE_DIRS || process.env.PROJECT_PULSE_DIRS)?.trim();
   if (envRaw) {
     const envDirs = envRaw.split(path.delimiter).map(expandHome).filter(isExistingDir);
     return { activeDirs: [...new Set(envDirs)], usingAutoDirs: false };
@@ -18252,14 +18254,14 @@ async function collectFileContent(args) {
   };
 }
 var server = new Server(
-  { name: "project-pulse", version: "1.2.1" },
+  { name: "projectpulse", version: "1.2.1" },
   { capabilities: { tools: {}, resources: {} } }
 );
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({
   resources: [
     {
       uri: APP_URI,
-      name: "Project Pulse UI",
+      name: "ProjectPulse UI",
       description: "Live Git status dashboard for your local repositories",
       mimeType: "text/html;profile=mcp-app",
       _meta: { ui: { prefersBorder: false } }
@@ -18284,16 +18286,16 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
-      name: "open_project_pulse",
-      title: "Project Pulse",
+      name: "open_projectpulse",
+      title: "ProjectPulse",
       description: "Opens the live Git status dashboard for your local repositories.",
       inputSchema: { type: "object", properties: {} },
       _meta: {
         ui: { resourceUri: APP_URI },
         "com.google.antigravity/ui": {
           entrypoints: [
-            { type: "aux_pane", title: "Project Pulse" },
-            { type: "global", title: "Project Pulse" }
+            { type: "aux_pane", title: "ProjectPulse" },
+            { type: "global", title: "ProjectPulse" }
           ]
         }
       }
@@ -18319,7 +18321,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "toggle_pin",
       title: "Toggle pin",
-      description: "Pins or unpins a repository at the top of Project Pulse.",
+      description: "Pins or unpins a repository at the top of ProjectPulse.",
       inputSchema: {
         type: "object",
         properties: { repo: { type: "string" } },
@@ -18330,7 +18332,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "set_prefs",
       title: "Save preferences",
-      description: "Saves UI preferences, language, and project folders for Project Pulse.",
+      description: "Saves UI preferences, language, and project folders for ProjectPulse.",
       inputSchema: {
         type: "object",
         properties: {
@@ -18391,7 +18393,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "dismiss_push_job",
       title: "Dismiss push job",
-      description: "Removes a finished push job banner from Project Pulse.",
+      description: "Removes a finished push job banner from ProjectPulse.",
       inputSchema: {
         type: "object",
         properties: { repo: { type: "string" } },
@@ -18991,7 +18993,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
     };
   }
-  if (name !== "open_project_pulse" && name !== "refresh_repos") {
+  if (name !== "open_projectpulse" && name !== "refresh_repos") {
     throw new Error(`Unknown tool: ${name}`);
   }
   const prefs = readPrefs();

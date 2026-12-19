@@ -1,6 +1,6 @@
 # Code of Conduct
 
-Project Pulse is a small open source project, and we want it to stay a friendly place to ask questions, report bugs, and contribute.
+ProjectPulse is a small open source project, and we want it to stay a friendly place to ask questions, report bugs, and contribute.
 
 ## Our standard
 
@@ -15,6 +15,6 @@ This applies to issues, pull requests, discussions, and any other space where pe
 
 ## Enforcement
 
-Maintainers may edit or remove comments, close threads, and block people who do not follow this code of conduct. To report a problem, use [GitHub's private reporting](https://github.com/visualfusion/project-pulse/security/advisories/new) or contact a maintainer through their GitHub profile. Reports are handled privately.
+Maintainers may edit or remove comments, close threads, and block people who do not follow this code of conduct. To report a problem, use [GitHub's private reporting](https://github.com/visualfusion/projectpulse/security/advisories/new) or contact a maintainer through their GitHub profile. Reports are handled privately.
 
 This text is inspired by the [Contributor Covenant](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).

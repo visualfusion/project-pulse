@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement or new feature for Project Pulse.
+description: Suggest an improvement or new feature for ProjectPulse.
 labels: ["enhancement"]
 body:
   - type: textarea

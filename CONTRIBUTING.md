@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for contributing to Project Pulse.
+Thanks for contributing to ProjectPulse.
 
 ## Local setup
 

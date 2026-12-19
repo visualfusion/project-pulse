@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug or unexpected behavior in Project Pulse.
+description: Report a bug or unexpected behavior in ProjectPulse.
 labels: ["bug"]
 body:
   - type: textarea
@@ -15,7 +15,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open Project Pulse in the side pane
+        1. Open ProjectPulse in the side pane
         2. Click ...
         3. See ...
     validations:

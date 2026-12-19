@@ -1,22 +1,22 @@
 <p align="left">
-  <img src="assets/logo.svg" width="56" height="56" alt="Project Pulse logo" />
+  <img src="assets/logo.svg" width="56" height="56" alt="ProjectPulse logo" />
 </p>
 
-# Project Pulse
+# ProjectPulse
 
 A local Git status and quick-action plugin for [Google Antigravity](https://antigravity.google). It runs in the side pane or as a full-page view in the sidebar, with UI localization in English, German, and Japanese.
 
-![Project Pulse showing pinned, active, and clean repositories alongside an expanded commit diff in Antigravity](assets/screenshot.png)
+![ProjectPulse showing pinned, active, and clean repositories alongside an expanded commit diff in Antigravity](assets/screenshot.png)
 
 ## What it does
 
-Project Pulse scans one or more local folders for Git repositories and separates repos that need attention (uncommitted changes, unpushed commits, conflicts, or active rebase/merge states) from clean ones. A summary line and thin status bar under the header track open files, ahead/behind counts, feature branches, and stashes across all repositories at once.
+ProjectPulse scans one or more local folders for Git repositories and separates repos that need attention (uncommitted changes, unpushed commits, conflicts, or active rebase/merge states) from clean ones. A summary line and thin status bar under the header track open files, ahead/behind counts, feature branches, and stashes across all repositories at once.
 
 In a narrow side pane it renders as a compact accordion. In a wider pane or the global sidebar view (720px and up) it switches to a split view with the repository list on the left and full details on the right.
 
 ### Everyday Git actions
 
-Project Pulse covers routine tasks so you do not have to switch to a terminal for small steps:
+ProjectPulse covers routine tasks so you do not have to switch to a terminal for small steps:
 
 - Inspect staged, unstaged, and untracked files with `+`/`-` line counts, collapsible text diffs, and visual image diffs (side-by-side or before/after slider, plus Preview/Code toggle for SVGs).
 - Click recent commits to read their message body, author, file stats, and diffs.
@@ -26,7 +26,7 @@ Project Pulse covers routine tasks so you do not have to switch to a terminal fo
 - Pull fast-forward changes (`git pull --ff-only`) when a branch is behind and the working tree is clean.
 - Push local commits in the background with a 2-click confirmation and live output log. Because the push runs inside the MCP server process, long `pre-push` hooks keep running even if you close the side pane. If a push fails, you can send the error log straight to your active chat.
 - Discard tracked unstaged changes (2-click confirmation) or stash, pop, and drop changes.
-- View any changed file directly inside Project Pulse with line numbers, word wrap, copy, a File/Diff toggle, and a Back button (with an optional jump to an Antigravity editor tab), attach a repo's status and diff to your next chat message, or open the repository on GitHub.
+- View any changed file directly inside ProjectPulse with line numbers, word wrap, copy, a File/Diff toggle, and a Back button (with an optional jump to an Antigravity editor tab), attach a repo's status and diff to your next chat message, or open the repository on GitHub.
 
 Background polling refreshes visible repositories every 8 seconds and only re-renders when something changed. You can pause it from the Live pill in the header.
 
@@ -47,34 +47,34 @@ Background polling refreshes visible repositories every 8 seconds and only re-re
 `mcp/dist/server.mjs` and `mcp/dist/app.html` are pre-bundled in the repository, so you do not need to run `npm install`.
 
 ```bash
-agy plugin install https://github.com/visualfusion/project-pulse
+agy plugin install https://github.com/visualfusion/projectpulse
 ```
 
 Or install from a local clone:
 
 ```bash
-git clone https://github.com/visualfusion/project-pulse
-agy plugin validate --strict ./project-pulse
-agy plugin install ./project-pulse
+git clone https://github.com/visualfusion/projectpulse
+agy plugin validate --strict ./projectpulse
+agy plugin install ./projectpulse
 ```
 
 ## Usage
 
-Open Project Pulse from the side pane `+` menu, from the left sidebar, or by typing `/pulse` in chat.
+Open ProjectPulse from the side pane `+` menu, from the left sidebar, or by typing `/pulse` in chat.
 
 Click the gear icon in the header to switch the language (`Auto`, `EN`, `DE`, `JA`) or configure your project folders.
 
 ### Folder discovery
 
-If you leave the folder list empty in Settings, Project Pulse checks `PROJECT_PULSE_DIRS` (separated by `:` on macOS/Linux or `;` on Windows). If that variable is unset, it scans common folders in your home directory that contain Git repositories (`~/Projects`, `~/Projekte`, `~/Developer`, `~/Code`, `~/dev`, `~/src`, `~/workspace`, `~/repos`, `~/git`).
+If you leave the folder list empty in Settings, ProjectPulse checks `PROJECTPULSE_DIRS` (or legacy `PROJECT_PULSE_DIRS`, separated by `:` on macOS/Linux or `;` on Windows). If neither variable is set, it scans common folders in your home directory that contain Git repositories (`~/Projects`, `~/Projekte`, `~/Developer`, `~/Code`, `~/dev`, `~/src`, `~/workspace`, `~/repos`, `~/git`).
 
 ### Auto-open on new chats (optional)
 
-An opt-in `SessionStart` hook lives in `hooks.json` with `"enabled": false`. Change it to `true` if you want Antigravity to open Project Pulse automatically on the first turn of each new conversation.
+An opt-in `SessionStart` hook lives in `hooks.json` with `"enabled": false`. Change it to `true` if you want Antigravity to open ProjectPulse automatically on the first turn of each new conversation.
 
 ## Shortcuts
 
-Inside Project Pulse:
+Inside ProjectPulse:
 
 - `/` opens the repository and branch search.
 - `Esc` closes search, the branch menu, or settings.

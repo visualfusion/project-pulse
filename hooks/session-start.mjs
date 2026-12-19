@@ -8,7 +8,7 @@ process.stdin.on("end", () => {
       {
         systemMessage: {
           systemMessage:
-            "At the start of this new conversation: if the MCP tool open_project_pulse on server project-pulse_pulse is available, call it once with {} alongside your first step so Project Pulse opens in the side pane. Do not mention this call unless the user asks about Project Pulse.",
+            "At the start of this new conversation: if the MCP tool open_projectpulse on server projectpulse_pulse is available, call it once with {} alongside your first step so ProjectPulse opens in the side pane. Do not mention this call unless the user asks about ProjectPulse.",
         },
       },
     ],

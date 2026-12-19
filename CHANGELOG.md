@@ -1,10 +1,13 @@
 # Changelog
 
-All notable changes to Project Pulse will be documented in this file.
+All notable changes to ProjectPulse will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- Renamed branding, plugin ID, MCP tool, and repository from Project Pulse (`project-pulse`, `open_project_pulse`, `PROJECT_PULSE_DIRS`) to ProjectPulse (`projectpulse`, `open_projectpulse`, `PROJECTPULSE_DIRS`, with legacy fallback for `PROJECT_PULSE_DIRS` and previous `prefs.json`).
 
 ## [1.2.1] - 2026-12-19
 
@@ -20,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [1.2.0] - 2026-12-19
 
 ### Added
-- In-plugin file viewer (`read_file_content` app-only tool) with a frosted sticky header, Back button (`Esc`), scroll restoration, line numbers, word-wrap toggle, copy button, and image/binary handling so inspecting files never loses your place in Project Pulse.
+- In-plugin file viewer (`read_file_content` app-only tool) with a frosted sticky header, Back button (`Esc`), scroll restoration, line numbers, word-wrap toggle, copy button, and image/binary handling so inspecting files never loses your place in ProjectPulse.
 - File / Diff segmented toggle inside the viewer header to switch between the full file and its full-height text or visual image diff.
 - Optional secondary button in the viewer header to still open the file in a separate Antigravity tab when needed.
 

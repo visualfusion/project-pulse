@@ -25,7 +25,7 @@ const html = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Project Pulse</title>
+  <title>ProjectPulse</title>
   <style>
     :root {
       color-scheme: light dark;
