@@ -17956,7 +17956,7 @@ async function collectCommitDiff(repoId, rawHash) {
   };
 }
 var server = new Server(
-  { name: "project-pulse", version: "1.0.0" },
+  { name: "project-pulse", version: "1.0.1" },
   { capabilities: { tools: {}, resources: {} } }
 );
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({

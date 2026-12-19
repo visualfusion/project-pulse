@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+
+### Fixed
+- Softened light mode surfaces by deriving canvas and card backgrounds from the active host theme (`--color-background-primary` and `--color-background-tertiary` via `color-mix()`), adding subtle card shadows and calmer light-mode status dots and health-bar colors while keeping dark mode and custom themes intact.
+
+### Changed
+- Updated `@modelcontextprotocol/ext-apps` to `2.1.0`, `esbuild` to `0.28.2`, and GitHub Actions (`actions/checkout`, `actions/setup-node`) to `v7`.
+- Added screenshot preview (`assets/screenshot.png`) to the README.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

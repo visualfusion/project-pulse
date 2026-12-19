@@ -1059,7 +1059,7 @@ async function collectCommitDiff(repoId, rawHash) {
 }
 
 const server = new Server(
-  { name: "project-pulse", version: "1.0.0" },
+  { name: "project-pulse", version: "1.0.1" },
   { capabilities: { tools: {}, resources: {} } }
 );
 
