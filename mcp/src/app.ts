@@ -531,6 +531,20 @@ function invalidateWorkingImageDiffs(repoId: string, details: RepoDetails) {
   }
 }
 
+const MAX_IMAGE_CACHE_ENTRIES = 16;
+
+function setImageDiffCache(key: string, data: ImageDiffData) {
+  if (imageDiffCache.has(key)) imageDiffCache.delete(key);
+  imageDiffCache.set(key, data);
+  while (imageDiffCache.size > MAX_IMAGE_CACHE_ENTRIES) {
+    const oldest = imageDiffCache.keys().next().value;
+    if (oldest === undefined) break;
+    imageDiffCache.delete(oldest);
+    imageDims.delete(`${oldest}:before`);
+    imageDims.delete(`${oldest}:after`);
+  }
+}
+
 async function loadImageDiff(
   cacheKey: string,
   params: { repo: string; path: string; origPath?: string; group?: FileGroup; hash?: string }
@@ -546,7 +560,7 @@ async function loadImageDiff(
     });
     const payload = res.structuredContent as { imageDiff?: ImageDiffData } | undefined;
     if (payload?.imageDiff) {
-      imageDiffCache.set(cacheKey, payload.imageDiff);
+      setImageDiffCache(cacheKey, payload.imageDiff);
     } else {
       imageDiffErrors.set(cacheKey, t().imageDiffFailed);
     }
@@ -1643,7 +1657,7 @@ function renderFileViewer(): string {
   }
 
   return `
-    <section class="file-viewer anim-reveal">
+    <section class="file-viewer ${justOpenedKey === "fv" ? "anim-reveal" : ""}">
       <header class="fv-head">
         <div class="fv-top-row">
           <button class="fv-back-btn" type="button" data-action="close-file-viewer" data-tip="${escapeHtml(s.backTip)}" aria-label="${escapeHtml(s.backTip)}">${SVG.arrowLeft}<span>${escapeHtml(s.backBtn)}</span></button>
@@ -1667,6 +1681,17 @@ function renderFileViewer(): string {
 
 function render() {
   hideTooltip();
+  const fvBodyScroll = rootEl.querySelector<HTMLElement>(".fv-body")?.scrollTop ?? 0;
+  if (fileViewer && !wideQuery.matches) {
+    rootEl.innerHTML = `<div class="shell is-viewing-file">${renderFileViewer()}</div>`;
+    const nextFvBody = rootEl.querySelector<HTMLElement>(".fv-body");
+    if (nextFvBody && fvBodyScroll > 0) nextFvBody.scrollTop = fvBodyScroll;
+    justOpenedKey = null;
+    justPinnedRepo = null;
+    animateListFilter = false;
+    return;
+  }
+
   const s = t();
   const prevTextarea = rootEl.querySelector<HTMLTextAreaElement>("#dirs-input");
   const savedDraft = settingsOpen && prevTextarea ? prevTextarea.value : null;
@@ -1676,7 +1701,6 @@ function render() {
   const selEnd = activeEl && typeof activeEl.selectionEnd === "number" ? activeEl.selectionEnd : null;
   const sidebarScroll = rootEl.querySelector<HTMLElement>(".sidebar")?.scrollTop ?? 0;
   const detailScroll = rootEl.querySelector<HTMLElement>(".detail-pane")?.scrollTop ?? 0;
-  const fvBodyScroll = rootEl.querySelector<HTMLElement>(".fv-body")?.scrollTop ?? 0;
 
   const activeCount = repos.filter(isRepoActive).length;
   const unpushedCount = repos.filter(isRepoUnpushed).length;
@@ -1731,16 +1755,6 @@ function render() {
       ${renderHealthBar()}
     </header>
   `;
-
-  if (fileViewer && !wideQuery.matches) {
-    rootEl.innerHTML = `<div class="shell is-viewing-file">${renderFileViewer()}</div>`;
-    const nextFvBody = rootEl.querySelector<HTMLElement>(".fv-body");
-    if (nextFvBody && fvBodyScroll > 0) nextFvBody.scrollTop = fvBodyScroll;
-    justOpenedKey = null;
-    justPinnedRepo = null;
-    animateListFilter = false;
-    return;
-  }
 
   const detailPaneHtml = fileViewer
     ? renderFileViewer()
@@ -1999,7 +2013,9 @@ async function refreshAll(silent = false) {
 
     if (changed) {
       ensureSelection();
-      render();
+      if (!(fileViewer && !wideQuery.matches)) {
+        render();
+      }
     } else {
       updateTimestampLabel();
     }
@@ -2693,6 +2709,7 @@ async function openFileViewer(
     savedWindowScroll,
     savedDetailScroll,
   };
+  justOpenedKey = "fv";
   render();
   if (!wideQuery.matches) window.scrollTo(0, 0);
   else {

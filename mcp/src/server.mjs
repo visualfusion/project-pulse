@@ -42,14 +42,6 @@ function getImageMime(filePath) {
 function isImagePath(filePath) {
   return Boolean(getImageMime(filePath));
 }
-
-function isSafeRepoRelativePath(cwd, relPath) {
-  if (typeof relPath !== "string" || !relPath || relPath.includes("\0")) return false;
-  if (path.isAbsolute(relPath)) return false;
-  const base = path.resolve(cwd);
-  const resolved = path.resolve(base, relPath);
-  return resolved === base || resolved.startsWith(base + path.sep);
-}
 const ANSI_REGEX = /[\u001b\u009b][\[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
 const CONFLICT_CODES = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
 const VALID_LOCALES = new Set(["auto", "en", "de", "ja"]);
@@ -270,9 +262,24 @@ function isValidCommitHash(hash) {
 
 function isSafeRelativePath(cwd, relPath) {
   if (typeof relPath !== "string" || !relPath.trim() || relPath.includes("\0")) return false;
+  if (path.isAbsolute(relPath)) return false;
   const root = path.resolve(cwd);
   const resolved = path.resolve(root, relPath);
   return resolved.startsWith(root + path.sep);
+}
+
+async function resolveSafeWorkingFile(cwd, relPath) {
+  if (!isSafeRelativePath(cwd, relPath)) return null;
+  try {
+    const [realBase, realTarget] = await Promise.all([
+      fs.promises.realpath(cwd),
+      fs.promises.realpath(path.resolve(cwd, relPath)),
+    ]);
+    if (!realTarget.startsWith(realBase + path.sep)) return null;
+    return realTarget;
+  } catch {
+    return null;
+  }
 }
 
 function isValidBranchName(name) {
@@ -385,11 +392,11 @@ async function readGitImageBlob(cwd, rev, filePath, mime) {
 }
 
 async function readWorkingImageFile(cwd, filePath, mime) {
-  if (!isSafeRepoRelativePath(cwd, filePath)) return null;
-  const absPath = path.resolve(cwd, filePath);
+  const safePath = await resolveSafeWorkingFile(cwd, filePath);
+  if (!safePath) return null;
   let stat;
   try {
-    stat = await fs.promises.stat(absPath);
+    stat = await fs.promises.stat(safePath);
   } catch {
     return null;
   }
@@ -397,7 +404,7 @@ async function readWorkingImageFile(cwd, filePath, mime) {
   if (stat.size > MAX_IMAGE_BYTES) {
     return { dataUri: null, bytes: stat.size, tooLarge: true };
   }
-  const buf = await fs.promises.readFile(absPath);
+  const buf = await fs.promises.readFile(safePath);
   return {
     dataUri: `data:${mime};base64,${buf.toString("base64")}`,
     bytes: buf.length,
@@ -864,8 +871,8 @@ async function collectRepoSummary(repoEntry, pinnedSet) {
 async function collectReposSnapshot(prefs = readPrefs()) {
   const { repos: discovered, activeDirs, usingAutoDirs } = discoverRepos(prefs);
   const pinnedSet = new Set(prefs.pinned);
-  const repos = await Promise.all(
-    discovered.map((entry) => collectRepoSummary(entry, pinnedSet))
+  const repos = await mapWithConcurrency(discovered, 6, (entry) =>
+    collectRepoSummary(entry, pinnedSet)
   );
   return { repos, activeDirs, usingAutoDirs };
 }
@@ -1163,7 +1170,7 @@ async function collectImageDiff(args) {
   }
   const cwd = repoEntry.repoPath;
   const filePath = typeof args?.path === "string" ? args.path : "";
-  if (!isSafeRepoRelativePath(cwd, filePath)) {
+  if (!isSafeRelativePath(cwd, filePath)) {
     throw new Error(`Invalid path: ${filePath}`);
   }
   const mime = getImageMime(filePath);
@@ -1171,7 +1178,7 @@ async function collectImageDiff(args) {
     throw new Error(`Not a supported image file: ${filePath}`);
   }
   const origPath = typeof args?.origPath === "string" ? args.origPath : "";
-  const beforePath = origPath && isSafeRepoRelativePath(cwd, origPath) ? origPath : filePath;
+  const beforePath = origPath && isSafeRelativePath(cwd, origPath) ? origPath : filePath;
 
   const hash = typeof args?.hash === "string" ? args.hash.trim() : "";
   const group = typeof args?.group === "string" ? args.group : "";
@@ -1220,7 +1227,7 @@ async function collectFileContent(args) {
   }
   const cwd = repoEntry.repoPath;
   const filePath = typeof args?.path === "string" ? args.path : "";
-  if (!isSafeRepoRelativePath(cwd, filePath)) {
+  if (!isSafeRelativePath(cwd, filePath)) {
     throw new Error(`Invalid path: ${filePath}`);
   }
   const hash = typeof args?.hash === "string" ? args.hash.trim() : "";
@@ -1231,9 +1238,14 @@ async function collectFileContent(args) {
 
   const mime = getImageMime(filePath);
   if (mime) {
-    const img = hash
-      ? await readGitImageBlob(cwd, hash, filePath, mime)
-      : await readWorkingImageFile(cwd, filePath, mime);
+    let img = null;
+    if (hash) {
+      img = await readGitImageBlob(cwd, hash, filePath, mime);
+    } else if (group === "staged") {
+      img = (await readGitImageBlob(cwd, "", filePath, mime)) ?? (await readWorkingImageFile(cwd, filePath, mime));
+    } else {
+      img = await readWorkingImageFile(cwd, filePath, mime);
+    }
     if (!img) {
       throw new Error(`File not found: ${filePath}`);
     }
@@ -1250,37 +1262,45 @@ async function collectFileContent(args) {
 
   let bytes = 0;
   let buf = null;
-  if (hash) {
-    const spec = `${hash}:${filePath}`;
+  if (hash || group === "staged") {
+    const spec = hash ? `${hash}:${filePath}` : `:${filePath}`;
     let sizeRaw = "";
+    let foundInGit = false;
     try {
       sizeRaw = await git(cwd, ["cat-file", "-s", spec]);
+      foundInGit = true;
     } catch {
+      if (hash) throw new Error(`File not found: ${filePath}`);
+    }
+    if (foundInGit) {
+      bytes = Number.parseInt(sizeRaw.trim(), 10);
+      if (!Number.isFinite(bytes)) {
+        throw new Error(`File not found: ${filePath}`);
+      }
+      if (bytes > MAX_TEXT_VIEW_BYTES) {
+        return {
+          repo: repoEntry.id,
+          path: filePath,
+          kind: "text",
+          content: "",
+          bytes,
+          totalLines: 0,
+          shownLines: 0,
+          truncated: false,
+          tooLarge: true,
+        };
+      }
+      buf = await gitBuffer(cwd, ["cat-file", "blob", spec]);
+    }
+  }
+  if (!buf) {
+    const safePath = await resolveSafeWorkingFile(cwd, filePath);
+    if (!safePath) {
       throw new Error(`File not found: ${filePath}`);
     }
-    bytes = Number.parseInt(sizeRaw.trim(), 10);
-    if (!Number.isFinite(bytes)) {
-      throw new Error(`File not found: ${filePath}`);
-    }
-    if (bytes > MAX_TEXT_VIEW_BYTES) {
-      return {
-        repo: repoEntry.id,
-        path: filePath,
-        kind: "text",
-        content: "",
-        bytes,
-        totalLines: 0,
-        shownLines: 0,
-        truncated: false,
-        tooLarge: true,
-      };
-    }
-    buf = await gitBuffer(cwd, ["cat-file", "blob", spec]);
-  } else {
-    const absPath = path.resolve(cwd, filePath);
     let stat;
     try {
-      stat = await fs.promises.stat(absPath);
+      stat = await fs.promises.stat(safePath);
     } catch {
       throw new Error(`File not found: ${filePath}`);
     }
@@ -1301,7 +1321,7 @@ async function collectFileContent(args) {
         tooLarge: true,
       };
     }
-    buf = await fs.promises.readFile(absPath);
+    buf = await fs.promises.readFile(safePath);
   }
 
   const sample = buf.subarray(0, Math.min(buf.length, 8192));

@@ -18,6 +18,9 @@ jobs:
       - name: Install dependencies
         working-directory: mcp
         run: npm ci
+      - name: Typecheck
+        working-directory: mcp
+        run: npm run typecheck
       - name: Build bundles
         working-directory: mcp
         run: npm run build
